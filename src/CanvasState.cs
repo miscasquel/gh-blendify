@@ -368,7 +368,7 @@ namespace Blendify
 
             graphics.DrawLines(
                 GhOps.WireHighlightPen,
-                GhOps.WirePolyline(sourceAttributes.OutputGrip, targetAttributes.InputGrip));
+                WireGeometry.WirePolyline(sourceAttributes.OutputGrip, targetAttributes.InputGrip));
         }
 
         /// <summary>
