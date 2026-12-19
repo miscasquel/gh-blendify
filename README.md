@@ -99,6 +99,12 @@ next to the plugin.
 On non-Windows machines the project can still be compiled for verification because
 `EnableWindowsTargeting` is set.
 
+Geometry and socket-matching tests need the .NET 8 SDK and run without Rhino:
+
+```
+dotnet run --project tests/Blendify.Tests -c Release
+```
+
 ## Layout
 
 ```
@@ -106,14 +112,19 @@ src/
   BlendifyPriority.cs          assembly bootstrap (GH_AssemblyPriority)
   CanvasHooks.cs               attaches a CanvasState to every GH_Canvas
   CanvasState.cs               gesture routing + search popups
-  GhOps.cs                     wire geometry, relay insertion, connect/cut with undo
+  GhOps.cs                     wire queries, insertion, connect/cut with undo
+  WireGeometry.cs              pure wire curve, stroke hit and intersection geometry
+  SocketMatching.cs            socket type-compatibility ranking
   MmbInputFilter.cs            claims MMB before Grasshopper's canvas handler
   MmbCanvasValidator.cs        suppresses GH's MMB canvas menu as a backstop
   ProfilerOverlay.cs           compact solve-time labels over components and groups
   Interactions/
     MmbPanInteraction.cs       Blender-style middle-mouse pan
+    WireStrokeInteraction.cs   shared wire-sweep stroke/highlight lifecycle
     RelayInteraction.cs        Shift+RMB reroute insertion
     WireCutInteraction.cs      Ctrl+RMB wire cutting
+tests/
+  Blendify.Tests/              dependency-free geometry and socket tests
 ```
 
 ## License
