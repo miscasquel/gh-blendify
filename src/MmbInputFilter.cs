@@ -9,10 +9,9 @@ using Grasshopper.GUI.Canvas;
 namespace Blendify
 {
     /// <summary>
-    /// Claims the middle mouse button before Grasshopper's canvas handler sees it.
-    /// GH creates its radial menu on MMB down and immediately repaints it; replacing the
-    /// interaction afterwards leaves the menu visible for one frame. Swallowing the
-    /// message here lets us start the pan without GH ever constructing the radial menu.
+    /// Claims MMB before Grasshopper's canvas handler sees it. GH builds its radial menu
+    /// on MMB down and repaints immediately, so swallowing the message here avoids a
+    /// one-frame flash while starting our pan instead.
     /// </summary>
     internal sealed class MmbInputFilter : IMessageFilter
     {
@@ -27,7 +26,6 @@ namespace Blendify
         {
             if (_instance != null)
                 return;
-
             _instance = new MmbInputFilter();
             Application.AddMessageFilter(_instance);
         }
@@ -44,13 +42,7 @@ namespace Blendify
             long lParam = m.LParam.ToInt64();
             int x = (short)(lParam & 0xFFFF);
             int y = (short)((lParam >> 16) & 0xFFFF);
-
-            var args = new MouseEventArgs(
-                MouseButtons.Middle,
-                m.Msg == WmMButtonDblClk ? 2 : 1,
-                x,
-                y,
-                0);
+            var args = new MouseEventArgs(MouseButtons.Middle, m.Msg == WmMButtonDblClk ? 2 : 1, x, y, 0);
             var mouseEvent = new GH_CanvasMouseEvent(canvas.Viewport, args);
 
             canvas.Select();

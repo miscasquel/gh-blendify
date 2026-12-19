@@ -18,7 +18,6 @@ namespace Blendify
         protected readonly GH_Document Document;
         protected readonly List<PointF> Stroke = new List<PointF>();
         protected List<WireInfo> Hits = new List<WireInfo>();
-
         private readonly GH_Canvas _canvas;
         private readonly Pen _trailPen;
 
@@ -36,6 +35,7 @@ namespace Blendify
         protected abstract bool ShouldDrawTrail { get; }
         protected abstract void RefreshHits();
         protected abstract void Commit();
+        protected virtual void PrepareRelease(GH_CanvasMouseEvent e) => RefreshHits();
 
         protected void Append(PointF point)
         {
@@ -51,8 +51,6 @@ namespace Blendify
                 travel += Math.Abs(Stroke[i].X - Stroke[i - 1].X) + Math.Abs(Stroke[i].Y - Stroke[i - 1].Y);
             return travel;
         }
-
-        protected virtual void PrepareRelease(GH_CanvasMouseEvent e) => RefreshHits();
 
         public override GH_ObjectResponse RespondToMouseMove(GH_Canvas sender, GH_CanvasMouseEvent e)
         {

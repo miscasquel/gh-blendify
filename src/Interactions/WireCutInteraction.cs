@@ -7,16 +7,12 @@ using Grasshopper.GUI.Canvas;
 
 namespace Blendify
 {
-    /// <summary>
-    /// Ctrl+RMB wire cutting: every wire the stroke crosses is removed in a single undo
-    /// step. A plain click also cuts the wire under the cursor.
-    /// </summary>
+    /// <summary>Ctrl+RMB sweep or click: cut crossed wires in one undo step.</summary>
     internal sealed class WireCutInteraction : WireStrokeInteraction
     {
         private static readonly Pen StrokePen = new Pen(Color.FromArgb(235, 255, 70, 70), 1.6f);
 
-        public WireCutInteraction(GH_Canvas canvas, GH_CanvasMouseEvent e)
-            : base(canvas, e, StrokePen)
+        public WireCutInteraction(GH_Canvas canvas, GH_CanvasMouseEvent e) : base(canvas, e, StrokePen)
         {
             RefreshHits();
         }

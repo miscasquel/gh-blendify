@@ -8,19 +8,16 @@ using Grasshopper.GUI.Canvas;
 namespace Blendify
 {
     /// <summary>
-    /// Safety net for the middle-button intercept: while MMB is physically held down,
-    /// Grasshopper is not allowed to open its canvas menu. This covers the case where the
-    /// WinForms message filter is never called (e.g. a host with a different message loop).
+    /// Backstop for the MMB intercept: no canvas menu while MMB is held, in case the
+    /// message filter is bypassed by a host with a different message loop.
     /// </summary>
     internal sealed class MmbCanvasValidator : GH_CanvasValidator
     {
         public override bool CanShowCanvasMenu(PointF pt)
         {
-            // Mirror Blendify's MMB handling: leave canvases without a document (and
-            // canvases with modifiers disabled) entirely to Grasshopper.
+            // Leave canvases without a document or with modifiers disabled to Grasshopper.
             if (Document == null || Canvas == null || !Canvas.ModifiersEnabled)
                 return base.CanShowCanvasMenu(pt);
-
             return (Control.MouseButtons & MouseButtons.Middle) == MouseButtons.None
                 && base.CanShowCanvasMenu(pt);
         }

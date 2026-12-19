@@ -90,11 +90,7 @@ namespace Blendify
             Contact(curve, stroke, tolerance, points);
         }
 
-        /// <summary>
-        /// Hit-only mode short-circuits on the first crossing or near touch. When
-        /// <paramref name="collected"/> is supplied it gathers exact intersections, or the
-        /// nearest touch point when none exist.
-        /// </summary>
+        /// <summary>Hit mode short-circuits; with collected, gathers intersections or nearest touch.</summary>
         private static bool Contact(
             PointF[] curve, IReadOnlyList<PointF> stroke, float tolerance, List<PointF> collected)
         {

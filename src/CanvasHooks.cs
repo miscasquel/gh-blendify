@@ -16,27 +16,21 @@ namespace Blendify
             if (canvas == null)
                 return;
 
-            // Run on the canvas' UI thread so the middle-button filter catches MMB before
-            // Grasshopper's own canvas handler can open the radial menu.
+            // Install on the UI thread so the filter catches MMB before GH opens its radial menu.
             MmbInputFilter.Install();
-
             if (States.TryGetValue(canvas, out _))
                 return;
 
             ProfilerOverlay.Install();
-
             var state = new CanvasState(canvas);
             States.Add(canvas, state);
 
-            // The canvas keeps the overlay alive through its paint-event subscriptions.
+            // Paint-event subscriptions keep the overlay alive; the validator is the filter backstop.
             _ = new ProfilerOverlay(canvas);
-
-            // Backstop in case the message filter is bypassed by the host's message loop.
             canvas.AddValidator(new MmbCanvasValidator());
 
-            // Grasshopper subscribes its own handlers in the GH_Canvas constructor, so ours
-            // run afterwards and see whatever the default behaviour already prepared
-            // (e.g. a pending pan/zoom interaction or the radial menu).
+            // GH subscribes its handlers in the GH_Canvas constructor, so ours run afterwards
+            // and see whatever the default behaviour already prepared.
             canvas.MouseDown += state.OnMouseDown;
             canvas.MouseMove += state.OnMouseMove;
             canvas.MouseUp += state.OnMouseUp;

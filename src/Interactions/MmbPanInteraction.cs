@@ -9,10 +9,7 @@ using Grasshopper.GUI.Canvas.Interaction;
 
 namespace Blendify
 {
-    /// <summary>
-    /// Blender-style middle-mouse pan. Claimed on MMB down, so Grasshopper's
-    /// MMB radial menu is replaced (space bar still opens it).
-    /// </summary>
+    /// <summary>Blender-style middle-mouse pan, replacing GH's MMB radial menu.</summary>
     internal sealed class MmbPanInteraction : GH_AbstractInteraction
     {
         private readonly Point _start;
@@ -29,7 +26,6 @@ namespace Blendify
         {
             if (e.Button != MouseButtons.Middle)
                 return GH_ObjectResponse.Release;
-
             var viewport = sender.Viewport;
             viewport.Tx = _origin.X + (e.ControlX - _start.X);
             viewport.Ty = _origin.Y + (e.ControlY - _start.Y);

@@ -226,21 +226,17 @@ namespace Blendify
             _leftDown = true;
             _leftDownControl = e.ControlLocation;
             _insertCandidate = FindTopLevelObjectAt(_canvas.Document, e.CanvasLocation);
-
             var attributes = _insertCandidate?.Attributes;
             _leftDownPivotValid = attributes != null;
-            _leftDownPivot = _leftDownPivotValid ? attributes.Pivot : PointF.Empty;
+            _leftDownPivot = attributes?.Pivot ?? PointF.Empty;
         }
 
         private WireInsertion? CaptureInsertionOnMouseUp(MouseEventArgs e)
         {
             WireInsertion? result = null;
-            if (_leftDown && _insertCandidate != null)
-            {
-                var mouseEvent = new GH_CanvasMouseEvent(_canvas.Viewport, e);
-                if (TryGetInsertionAt(mouseEvent, out var insertion))
-                    result = insertion;
-            }
+            if (_leftDown && _insertCandidate != null
+                && TryGetInsertionAt(new GH_CanvasMouseEvent(_canvas.Viewport, e), out var insertion))
+                result = insertion;
 
             ResetWireInsert();
             return result;
@@ -261,41 +257,29 @@ namespace Blendify
 
         private bool TryGetInsertionAt(GH_CanvasMouseEvent e, out WireInsertion insertion)
         {
-            insertion = default(WireInsertion);
+            insertion = default;
             var canvas = _canvas;
             var document = canvas.Document;
             var candidate = _insertCandidate;
-
-            if (!_leftDown || candidate == null || document == null)
-                return false;
-            if ((Control.ModifierKeys & Keys.Alt) != Keys.None)
-                return false;
-            if (!HasDraggedFarEnough(e.ControlLocation))
-                return false;
-            if (!CandidateHasMoved(candidate))
-                return false;
-            if (!canvas.ClientRectangle.Contains(e.ControlLocation))
-                return false;
-            if (document.SelectedCount != 1)
+            if (!_leftDown || candidate == null || document == null
+                || (Control.ModifierKeys & Keys.Alt) != Keys.None
+                || !DistanceExceeds(e.ControlLocation, _leftDownControl, InsertDragThreshold)
+                || !CandidateHasMoved(candidate)
+                || !canvas.ClientRectangle.Contains(e.ControlLocation)
+                || document.SelectedCount != 1)
                 return false;
 
             return GhOps.TryFindWireInsertion(document, candidate, e.CanvasLocation, WireDropSearchRadius, out insertion);
         }
 
-        private bool HasDraggedFarEnough(Point control)
-        {
-            return Math.Abs(control.X - _leftDownControl.X)
-                + Math.Abs(control.Y - _leftDownControl.Y) > InsertDragThreshold;
-        }
+        private static bool DistanceExceeds(PointF a, PointF b, float threshold)
+            => Math.Abs(a.X - b.X) + Math.Abs(a.Y - b.Y) > threshold;
 
         private bool CandidateHasMoved(IGH_DocumentObject candidate)
         {
             if (!_leftDownPivotValid || candidate?.Attributes == null)
                 return false;
-
-            var pivot = candidate.Attributes.Pivot;
-            return Math.Abs(pivot.X - _leftDownPivot.X)
-                + Math.Abs(pivot.Y - _leftDownPivot.Y) > 0.5f;
+            return DistanceExceeds(candidate.Attributes.Pivot, _leftDownPivot, 0.5f);
         }
 
         private void ResetWireInsert()
@@ -379,10 +363,7 @@ namespace Blendify
                 return false;
 
             var grip = document.RelevantObjectAtPoint(wire.CanvasPointDown);
-            if (grip == null)
-                return false;
-
-            var species = grip.ObjectType;
+            var species = grip?.ObjectType;
             if (species != GH_ObjectSpecies.grip_in
                 && species != GH_ObjectSpecies.grip_out
                 && species != GH_ObjectSpecies.grip)
@@ -412,21 +393,12 @@ namespace Blendify
             }
 
             var target = document.FindAttributeByGrip(
-                e.CanvasLocation,
-                false,
-                !_wireDragFromInput,
-                _wireDragFromInput,
-                WireTargetSearchRadius);
-
-            if (target == null || !(target.DocObject is IGH_Param))
-            {
-                _wireDragHasTarget = false;
-                return;
-            }
+                e.CanvasLocation, false, !_wireDragFromInput, _wireDragFromInput, WireTargetSearchRadius);
 
             var sourceTopLevel = source.Attributes.GetTopLevel?.DocObject;
-            var targetTopLevel = target.GetTopLevel?.DocObject;
-            _wireDragHasTarget = sourceTopLevel != null
+            var targetTopLevel = target?.GetTopLevel?.DocObject;
+            _wireDragHasTarget = target?.DocObject is IGH_Param
+                && sourceTopLevel != null
                 && targetTopLevel != null
                 && !ReferenceEquals(targetTopLevel, sourceTopLevel);
         }

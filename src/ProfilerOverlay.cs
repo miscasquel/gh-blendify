@@ -15,19 +15,14 @@ using Grasshopper.Kernel.Special;
 namespace Blendify
 {
     /// <summary>
-    /// Replaces Grasshopper's profiler speech balloons with compact solve-time labels
-    /// above every component and a summed total below every group.
-    ///
-    /// The Profiler widget remains the on/off switch. While it is visible, its native
-    /// balloon tags are suppressed for the duration of each widget paint and restored
-    /// immediately afterwards, so no profiler setting is left modified. Timings come
-    /// from <see cref="IGH_ActiveObject.ProcessorTime"/>, the same value the native
-    /// profiler displays.
+    /// Replaces Grasshopper's profiler balloons with compact solve-time labels above
+    /// components and summed totals below groups. The Profiler widget remains the
+    /// on/off switch; native tags are suppressed only while painting and restored afterwards.
+    /// Timings come from <see cref="IGH_ActiveObject.ProcessorTime"/>.
     /// </summary>
     internal sealed class ProfilerOverlay
     {
-        // GH clamps the profiler threshold to this value. Anything slower than ten
-        // seconds is rare enough to let a native tag through.
+        // GH clamps the profiler threshold to this value; slower than ten seconds lets a native tag through.
         private const int HiddenThreshold = 10000;
 
         // Colour-code boundaries, in milliseconds.
@@ -37,15 +32,12 @@ namespace Blendify
         // Skip labels on components that would be too narrow to read at this zoom.
         private const float MinimumComponentWidth = 24f;
 
-        // Group totals are right-aligned below the border; keep enough width for
-        // the total to remain readable.
+        // Group totals are right-aligned below the border; keep enough width for the total.
         private const float MinimumGroupWidth = 64f;
         private const float GroupLabelInset = 4f;
-
         private const float LabelGap = 2f;
 
-        // Extra horizontal room so a label wider than its component can still be
-        // centred without being clipped.
+        // Extra horizontal room so a label wider than its component can still be centred unclipped.
         private const float LabelOverhang = 24f;
 
         private const int LabelAlpha = 235;
@@ -89,10 +81,7 @@ namespace Blendify
             canvas.CanvasPaintEnd += RestoreAfterInterruption;
         }
 
-        /// <summary>
-        /// Subscribes once to the profiler widget's visibility changes so toggling the
-        /// profiler immediately repaints the canvas and shows or hides our labels.
-        /// </summary>
+        /// <summary>Repaints the canvas whenever the profiler widget is toggled.</summary>
         public static void Install()
         {
             if (_installed)
@@ -125,11 +114,9 @@ namespace Blendify
             var state = graphics.Save();
             try
             {
-                // Draw in control space so the label keeps a constant on-screen size
-                // regardless of canvas zoom.
+                // Draw in control space so labels keep a constant on-screen size regardless of zoom.
                 graphics.ResetTransform();
                 graphics.TextRenderingHint = TextRenderingHint.AntiAliasGridFit;
-
                 var darkCanvas = IsDarkCanvas();
                 var font = GH_FontServer.Small;
                 var fontHeight = font.Height;
@@ -140,34 +127,22 @@ namespace Blendify
                     {
                         if (!TryGetScreenBounds(canvas, group, MinimumGroupWidth, out var groupBounds))
                             continue;
-
                         double groupMilliseconds = GroupMilliseconds(group);
                         DrawGroupLabel(
-                            graphics,
-                            groupBounds,
-                            "Σ " + FormatMilliseconds(groupMilliseconds),
-                            SelectBrush(groupMilliseconds, darkCanvas),
-                            font,
-                            fontHeight);
+                            graphics, groupBounds, "Σ " + FormatMilliseconds(groupMilliseconds),
+                            SelectBrush(groupMilliseconds, darkCanvas), font, fontHeight);
                         continue;
                     }
 
-                    if (!(obj is IGH_Component component))
+                    if (!(obj is IGH_Component component)
+                        || !TryGetScreenBounds(canvas, component, MinimumComponentWidth, out var projected))
                         continue;
-                    if (!TryGetScreenBounds(canvas, component, MinimumComponentWidth, out var projected))
-                        continue;
-
                     double milliseconds = component.ProcessorTime.TotalMilliseconds;
                     if (milliseconds < 0.0)
                         milliseconds = 0.0;
-
                     DrawLabel(
-                        graphics,
-                        projected,
-                        FormatMilliseconds(milliseconds),
-                        SelectBrush(milliseconds, darkCanvas),
-                        font,
-                        fontHeight);
+                        graphics, projected, FormatMilliseconds(milliseconds),
+                        SelectBrush(milliseconds, darkCanvas), font, fontHeight);
                 }
             }
             finally
@@ -177,77 +152,52 @@ namespace Blendify
         }
 
         private static bool TryGetScreenBounds(
-            GH_Canvas canvas,
-            IGH_DocumentObject obj,
-            float minimumWidth,
-            out RectangleF projected)
+            GH_Canvas canvas, IGH_DocumentObject obj, float minimumWidth, out RectangleF projected)
         {
             projected = RectangleF.Empty;
-
             var attributes = obj.Attributes;
             if (attributes == null)
                 return false;
-
             var bounds = attributes.Bounds;
             if (bounds.Width <= 0f || bounds.Height <= 0f)
                 return false;
-
             projected = canvas.Viewport.ProjectRectangle(bounds);
-            if (projected.Width < minimumWidth)
-                return false;
-            return projected.IntersectsWith(canvas.ClientRectangle);
+            return projected.Width >= minimumWidth && projected.IntersectsWith(canvas.ClientRectangle);
         }
 
         private static void DrawLabel(
-            Graphics graphics,
-            RectangleF projected,
-            string label,
-            Brush brush,
-            Font font,
-            int fontHeight)
+            Graphics graphics, RectangleF projected, string label, Brush brush, Font font, int fontHeight)
         {
             var labelBounds = new RectangleF(
                 projected.X - LabelOverhang,
                 projected.Top - fontHeight - LabelGap,
                 projected.Width + 2f * LabelOverhang,
                 fontHeight + LabelGap);
-
             graphics.DrawString(label, font, brush, labelBounds, LabelFormat);
         }
 
         private static void DrawGroupLabel(
-            Graphics graphics,
-            RectangleF projected,
-            string label,
-            Brush brush,
-            Font font,
-            int fontHeight)
+            Graphics graphics, RectangleF projected, string label, Brush brush, Font font, int fontHeight)
         {
-            // Place the total just below the border, right-aligned, so it never
-            // collides with the group name tag above the group.
+            // Place the total just below the border, right-aligned, clear of the group name tag.
             var labelBounds = new RectangleF(
                 projected.X + GroupLabelInset,
                 projected.Bottom + LabelGap,
                 projected.Width - 2f * GroupLabelInset,
                 fontHeight + LabelGap);
-
             graphics.DrawString(label, font, brush, labelBounds, GroupLabelFormat);
         }
 
         private static double GroupMilliseconds(GH_Group group)
         {
-            // Group totals are the sum of component solve times. Parameters are
-            // already included in their consuming component's ProcessorTime, so
-            // counting them again would double-count.
+            // Sum component solve times only (parameters are already counted in the
+            // consuming component) and deduplicate components shared with subgroups.
             double total = 0.0;
-            // A component can be both a direct member of a group and a member of
-            // one of its subgroups, so deduplicate before summing.
             var seen = new HashSet<IGH_Component>(ReferenceEqualityComparer.Instance);
             foreach (var obj in group.ObjectsRecursive())
             {
                 if (!(obj is IGH_Component component) || !seen.Add(component))
                     continue;
-
                 double milliseconds = component.ProcessorTime.TotalMilliseconds;
                 if (milliseconds > 0.0)
                     total += milliseconds;
@@ -296,7 +246,6 @@ namespace Blendify
                 CancelSuppression();
                 return;
             }
-
             if (_suppressionDepth++ == 0)
             {
                 _savedThreshold = GH_ProfilerWidget.Threshold;

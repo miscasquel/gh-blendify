@@ -7,11 +7,7 @@ using Grasshopper.GUI.Canvas;
 
 namespace Blendify
 {
-    /// <summary>
-    /// Shift+RMB relay gesture: sweep across wires to preview and then insert one Relay
-    /// per distinct source output, placed at the midpoint of its intersections (one undo
-    /// step). A click with no drag does nothing.
-    /// </summary>
+    /// <summary>Shift+RMB sweep: insert one Relay per distinct source at its intersection midpoint.</summary>
     internal sealed class RelayInteraction : WireStrokeInteraction
     {
         private const float StrokeTolerance = 4f; // canvas units for sweep hits
@@ -19,10 +15,7 @@ namespace Blendify
 
         private static readonly Pen TrailPen = new Pen(Color.FromArgb(230, 90, 200, 255), 1.6f);
 
-        public RelayInteraction(GH_Canvas canvas, GH_CanvasMouseEvent e)
-            : base(canvas, e, TrailPen)
-        {
-        }
+        public RelayInteraction(GH_Canvas canvas, GH_CanvasMouseEvent e) : base(canvas, e, TrailPen) { }
 
         protected override float AppendStep => 1f;
         protected override bool ShouldDrawTrail => Stroke.Count > 1 && Travel() > DragThreshold;
