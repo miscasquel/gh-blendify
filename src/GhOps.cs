@@ -321,16 +321,13 @@ namespace Blendify
                         return false;
                     foreach (var output in component.Params.Output)
                     {
-                        if (output.Recipients != null && output.Recipients.Count > 0)
+                        if (!IsFree(output, true))
                             return false;
                     }
                     return true;
 
                 case IGH_Param param:
-                    var attributes = param.Attributes;
-                    if (attributes != null && !attributes.HasOutputGrip)
-                        return false;
-                    return param.Recipients == null || param.Recipients.Count == 0;
+                    return HasGrip(param, true) && IsFree(param, true);
 
                 default:
                     return false;
@@ -349,13 +346,13 @@ namespace Blendify
                 case IGH_Component component:
                     foreach (var input in component.Params.Input)
                     {
-                        if (input.SourceCount != 0)
+                        if (!IsFree(input, false))
                             return false;
                     }
                     return true;
 
                 case IGH_Param param:
-                    return !HasInputGrip(param) || param.SourceCount == 0;
+                    return !HasGrip(param, false) || IsFree(param, false);
 
                 default:
                     return false;
@@ -396,11 +393,11 @@ namespace Blendify
                 && active.DependsOn(targetObject))
                 return false;
 
-            var output = FindBestOutput(obj, wireTarget);
+            var output = FindBestParam(obj, wireTarget, true);
             if (output == null)
                 return false;
 
-            var input = IsInputSideUnconnected(obj) ? FindBestFreeInput(obj, wireSource) : null;
+            var input = IsInputSideUnconnected(obj) ? FindBestParam(obj, wireSource, false) : null;
             insertion = new WireInsertion(wireSource, wireTarget, input, output);
             return true;
         }
@@ -432,72 +429,39 @@ namespace Blendify
             document.NewSolution(false);
         }
 
-        private static IGH_Param FindBestOutput(IGH_DocumentObject obj, IGH_Param wireTarget)
+        private static IGH_Param FindBestParam(IGH_DocumentObject obj, IGH_Param other, bool output)
         {
+            if (obj is IGH_Param param)
+                return HasGrip(param, output) && IsFree(param, output) ? param : null;
+
+            var component = obj as IGH_Component;
+            if (component == null)
+                return null;
+
             IGH_Param best = null;
             int bestScore = int.MinValue;
-
-            if (obj is IGH_Component component)
+            foreach (var candidate in output ? component.Params.Output : component.Params.Input)
             {
-                foreach (var candidate in component.Params.Output)
+                if (!HasGrip(candidate, output) || !IsFree(candidate, output))
+                    continue;
+                int score = CompatibilityScore(candidate, other);
+                if (score > bestScore)
                 {
-                    if (!HasOutputGrip(candidate) || !IsFreeOutput(candidate))
-                        continue;
-                    int score = CompatibilityScore(candidate, wireTarget);
-                    if (score > bestScore)
-                    {
-                        bestScore = score;
-                        best = candidate;
-                    }
+                    bestScore = score;
+                    best = candidate;
                 }
             }
-            else if (obj is IGH_Param param)
-            {
-                if (HasOutputGrip(param) && IsFreeOutput(param))
-                    best = param;
-            }
-
             return best;
         }
 
-        private static IGH_Param FindBestFreeInput(IGH_DocumentObject obj, IGH_Param wireSource)
+        private static bool HasGrip(IGH_Param param, bool output)
         {
-            IGH_Param best = null;
-            int bestScore = int.MinValue;
-
-            if (obj is IGH_Component component)
-            {
-                foreach (var candidate in component.Params.Input)
-                {
-                    if (!HasInputGrip(candidate) || !IsFreeInput(candidate))
-                        continue;
-                    int score = CompatibilityScore(candidate, wireSource);
-                    if (score > bestScore)
-                    {
-                        bestScore = score;
-                        best = candidate;
-                    }
-                }
-            }
-            else if (obj is IGH_Param param)
-            {
-                if (HasInputGrip(param) && IsFreeInput(param))
-                    best = param;
-            }
-
-            return best;
+            var attributes = param.Attributes;
+            return attributes == null || (output ? attributes.HasOutputGrip : attributes.HasInputGrip);
         }
 
-        private static bool HasInputGrip(IGH_Param param)
-            => param.Attributes == null || param.Attributes.HasInputGrip;
-
-        private static bool HasOutputGrip(IGH_Param param)
-            => param.Attributes == null || param.Attributes.HasOutputGrip;
-
-        private static bool IsFreeInput(IGH_Param param) => param.SourceCount == 0;
-
-        private static bool IsFreeOutput(IGH_Param param)
-            => param.Recipients == null || param.Recipients.Count == 0;
+        private static bool IsFree(IGH_Param param, bool output)
+            => output ? param.Recipients == null || param.Recipients.Count == 0 : param.SourceCount == 0;
 
         private static bool OwnsParam(IGH_DocumentObject obj, IGH_Param param)
         {
@@ -524,9 +488,7 @@ namespace Blendify
             var candidates = new List<IGH_Param>();
             if (obj is IGH_Param param)
             {
-                var attributes = param.Attributes;
-                bool hasGrip = attributes == null || (wantOutput ? attributes.HasOutputGrip : attributes.HasInputGrip);
-                if (hasGrip)
+                if (HasGrip(param, wantOutput))
                     candidates.Add(param);
             }
             else if (obj is IGH_Component component)
@@ -551,19 +513,7 @@ namespace Blendify
         }
 
         private static int CompatibilityScore(IGH_Param candidate, IGH_Param other)
-        {
-            var candidateType = candidate.Type;
-            var otherType = other?.Type;
-            if (candidateType == null || otherType == null)
-                return 2;
-            if (candidateType == otherType)
-                return 4;
-            if (candidateType == typeof(IGH_Goo) || otherType == typeof(IGH_Goo))
-                return 3;
-            if (candidateType.IsAssignableFrom(otherType) || otherType.IsAssignableFrom(candidateType))
-                return 2;
-            return 1; // Grasshopper itself allows any connection; keep this as a last resort.
-        }
+            => SocketMatching.Score(candidate.Type, other?.Type, typeof(IGH_Goo));
 
     }
 }

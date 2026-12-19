@@ -26,6 +26,7 @@
 
   <ItemGroup>
     <PackageReference Include="Grasshopper" Version="8.35.26251.13001" ExcludeAssets="runtime" />
+    <Compile Remove="tests/**/*.cs" />
   </ItemGroup>
 
 </Project>

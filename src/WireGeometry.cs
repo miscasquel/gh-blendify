@@ -83,35 +83,7 @@ namespace Blendify
             float tolerance)
         {
             var curve = WirePolyline(source, target, HitSampleCount);
-
-            if (stroke.Count == 1)
-            {
-                var point = stroke[0];
-                for (int i = 0; i < curve.Length - 1; i++)
-                {
-                    if (DistancePointSegment(point, curve[i], curve[i + 1]) <= tolerance)
-                        return true;
-                }
-                return false;
-            }
-
-            for (int s = 0; s + 1 < stroke.Count; s++)
-            {
-                var a = stroke[s];
-                var b = stroke[s + 1];
-                for (int i = 0; i < curve.Length - 1; i++)
-                {
-                    var c = curve[i];
-                    var d = curve[i + 1];
-                    if (SegmentsIntersect(a, b, c, d)
-                        || DistancePointSegment(c, a, b) <= tolerance
-                        || DistancePointSegment(d, a, b) <= tolerance
-                        || DistancePointSegment(a, c, d) <= tolerance
-                        || DistancePointSegment(b, c, d) <= tolerance)
-                        return true;
-                }
-            }
-            return false;
+            return Contact(curve, stroke, tolerance, null);
         }
 
         public static void CollectIntersectionPoints(
@@ -122,42 +94,83 @@ namespace Blendify
             List<PointF> points)
         {
             var curve = WirePolyline(source, target, IntersectionSampleCount);
+            Contact(curve, stroke, tolerance, points);
+        }
 
+        /// <summary>
+        /// Tests stroke/curve contact. In hit-only mode it short-circuits on the first
+        /// crossing or near touch; when <paramref name="collected"/> is supplied it gathers
+        /// exact intersections, or the nearest touch point when none exist.
+        /// </summary>
+        private static bool Contact(
+            PointF[] curve,
+            IReadOnlyList<PointF> stroke,
+            float tolerance,
+            List<PointF> collected)
+        {
             if (stroke.Count == 1)
             {
-                AddClosestPoint(points, stroke[0], curve, tolerance);
-                return;
+                var best = ClosestPointToCurve(stroke[0], curve, out float distance);
+                if (distance > tolerance)
+                    return false;
+                if (collected != null)
+                    AddUnique(collected, best);
+                return true;
             }
 
-            var wirePoints = new List<PointF>();
+            var intersections = collected != null ? new List<PointF>() : null;
             for (int s = 0; s + 1 < stroke.Count; s++)
             {
                 var a = stroke[s];
                 var b = stroke[s + 1];
                 for (int i = 0; i + 1 < curve.Length; i++)
                 {
-                    if (TrySegmentIntersection(a, b, curve[i], curve[i + 1], out var point))
-                        AddUnique(wirePoints, point);
+                    var c = curve[i];
+                    var d = curve[i + 1];
+                    if (TrySegmentIntersection(a, b, c, d, out var point))
+                    {
+                        if (collected == null)
+                            return true;
+                        AddUnique(intersections, point);
+                    }
+                    else if (collected == null && WithinTolerance(a, b, c, d, tolerance))
+                    {
+                        return true;
+                    }
                 }
+            }
+
+            if (collected == null)
+                return false;
+
+            if (intersections.Count > 0)
+            {
+                foreach (var point in intersections)
+                    AddUnique(collected, point);
+                return true;
             }
 
             // A tolerance-only hit has no mathematical intersection; use its nearest
             // touch point as a single contribution instead.
-            if (wirePoints.Count == 0)
-                AddClosestPoint(wirePoints, stroke, curve, tolerance);
-
-            foreach (var point in wirePoints)
-                AddUnique(points, point);
+            var nearest = ClosestPointToStroke(stroke, curve, out float nearestDistance);
+            if (nearestDistance > tolerance)
+                return false;
+            AddUnique(collected, nearest);
+            return true;
         }
 
-        private static void AddClosestPoint(
-            List<PointF> points,
-            PointF point,
-            PointF[] curve,
-            float tolerance)
+        private static bool WithinTolerance(PointF a, PointF b, PointF c, PointF d, float tolerance)
+        {
+            return DistancePointSegment(c, a, b) <= tolerance
+                || DistancePointSegment(d, a, b) <= tolerance
+                || DistancePointSegment(a, c, d) <= tolerance
+                || DistancePointSegment(b, c, d) <= tolerance;
+        }
+
+        private static PointF ClosestPointToCurve(PointF point, PointF[] curve, out float bestDistance)
         {
             var best = curve[0];
-            float bestDistance = float.MaxValue;
+            bestDistance = float.MaxValue;
             for (int i = 0; i + 1 < curve.Length; i++)
             {
                 var candidate = ClosestPointOnSegment(point, curve[i], curve[i + 1]);
@@ -168,26 +181,20 @@ namespace Blendify
                     best = candidate;
                 }
             }
-
-            if (bestDistance <= tolerance)
-                AddUnique(points, best);
+            return best;
         }
 
-        private static void AddClosestPoint(
-            List<PointF> points,
-            IReadOnlyList<PointF> stroke,
-            PointF[] curve,
-            float tolerance)
+        private static PointF ClosestPointToStroke(IReadOnlyList<PointF> stroke, PointF[] curve, out float bestDistance)
         {
             var best = curve[0];
-            float bestDistance = float.MaxValue;
+            bestDistance = float.MaxValue;
             for (int s = 0; s + 1 < stroke.Count; s++)
             {
                 var a = stroke[s];
                 var b = stroke[s + 1];
                 for (int i = 0; i + 1 < curve.Length; i++)
                 {
-                    var candidate = ClosestPointOnWire(a, b, curve[i], curve[i + 1]);
+                    var candidate = ClosestPointBetweenSegments(a, b, curve[i], curve[i + 1]);
                     float distance = DistancePointSegment(candidate, a, b);
                     if (distance < bestDistance)
                     {
@@ -196,12 +203,10 @@ namespace Blendify
                     }
                 }
             }
-
-            if (bestDistance <= tolerance)
-                AddUnique(points, best);
+            return best;
         }
 
-        private static PointF ClosestPointOnWire(PointF a, PointF b, PointF c, PointF d)
+        private static PointF ClosestPointBetweenSegments(PointF a, PointF b, PointF c, PointF d)
         {
             var best = c;
             float bestDistance = DistancePointSegment(c, a, b);
@@ -239,21 +244,6 @@ namespace Blendify
                     return;
             }
             points.Add(point);
-        }
-
-        private static float Cross(PointF o, PointF a, PointF b)
-        {
-            return (a.X - o.X) * (b.Y - o.Y) - (a.Y - o.Y) * (b.X - o.X);
-        }
-
-        private static bool SegmentsIntersect(PointF a, PointF b, PointF c, PointF d)
-        {
-            float d1 = Cross(c, d, a);
-            float d2 = Cross(c, d, b);
-            float d3 = Cross(a, b, c);
-            float d4 = Cross(a, b, d);
-            return ((d1 > 0 && d2 < 0) || (d1 < 0 && d2 > 0))
-                && ((d3 > 0 && d4 < 0) || (d3 < 0 && d4 > 0));
         }
 
         private static bool TrySegmentIntersection(PointF a, PointF b, PointF c, PointF d, out PointF point)

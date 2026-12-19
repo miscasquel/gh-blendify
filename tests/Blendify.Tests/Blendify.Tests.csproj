@@ -12,7 +12,9 @@
   <ItemGroup>
     <Compile Include="Program.cs" />
     <Compile Include="GeometryTests.cs" />
+    <Compile Include="SocketTests.cs" />
     <Compile Include="../../src/WireGeometry.cs" Link="WireGeometry.cs" />
+    <Compile Include="../../src/SocketMatching.cs" Link="SocketMatching.cs" />
   </ItemGroup>
 
 </Project>
