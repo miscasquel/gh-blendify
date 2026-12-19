@@ -178,7 +178,7 @@ namespace Blendify
             if (document == null)
                 return;
 
-            var dialog = OpenSearch(canvas, canvas.PointToScreen(e.Location));
+            var dialog = OpenSearch(canvas, canvas.PointToScreen(e.Location), source, fromInput);
             if (dialog != null && !dialog.IsDisposed)
                 _pending = new PendingConnect(source, fromInput, dialog);
         }
@@ -427,7 +427,11 @@ namespace Blendify
         }
 
         /// <summary>Opens Grasshopper's native component search popup, centred on a screen point.</summary>
-        private GH_PopupSearchDialog OpenSearch(GH_Canvas canvas, Point screenPoint)
+        private GH_PopupSearchDialog OpenSearch(
+            GH_Canvas canvas,
+            Point screenPoint,
+            IGH_Param dragged,
+            bool draggedFromInput)
         {
             if (!canvas.ModifiersEnabled)
                 return null;
@@ -441,6 +445,7 @@ namespace Blendify
                 BasePoint = screenPoint,
                 Canvas = canvas,
             };
+            LinkSearchFilter.Attach(dialog, dragged, draggedFromInput);
 
             dialog.FormClosed += (s, e) =>
             {

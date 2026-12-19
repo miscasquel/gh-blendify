@@ -23,5 +23,31 @@ namespace Blendify
                 return 2;
             return 1; // Grasshopper itself allows any connection; keep this as a last resort.
         }
+
+        /// <summary>Whether a producer can feed a consumer without Grasshopper's fallback conversion.</summary>
+        public static bool IsCompatible(Type producer, Type consumer, Type genericType)
+            => Score(producer, consumer, genericType) >= 2;
+
+        private const int ExactScore = 4;
+        private const double ExactBoost = 2.0;
+        private const double CoreBoost = 1.5;
+
+        /// <summary>
+        /// Priority weight for a search hit: exact socket types outrank merely compatible
+        /// ones and core Grasshopper libraries outrank third-party, user or cluster objects.
+        /// </summary>
+        public static double PriorityWeight(double matchWeight, int compatibilityScore, bool isCoreLibrary)
+        {
+            double weight = matchWeight;
+            if (compatibilityScore == ExactScore)
+                weight *= ExactBoost;
+            if (isCoreLibrary)
+                weight *= CoreBoost;
+            return weight;
+        }
+
+        /// <summary>Upper bound on <see cref="PriorityWeight"/> for a raw match weight.</summary>
+        public static double MaximumPriorityWeight(double matchWeight)
+            => matchWeight * ExactBoost * CoreBoost;
     }
 }

@@ -403,7 +403,7 @@ namespace Blendify
             return best;
         }
 
-        private static bool HasGrip(IGH_Param param, bool output)
+        internal static bool HasGrip(IGH_Param param, bool output)
         {
             var attributes = param.Attributes;
             return attributes == null || (output ? attributes.HasOutputGrip : attributes.HasInputGrip);
@@ -449,6 +449,8 @@ namespace Blendify
                 int score = wantOutput
                     ? CompatibilityScore(candidate, other)
                     : CompatibilityScore(other, candidate);
+                if (score < 2)
+                    continue; // Grasshopper's any-connection fallback is not a real match.
                 if (!wantOutput && candidate.Sources != null && candidate.Sources.Count > 0)
                     score -= 1; // Prefer sockets that are still free.
                 if (score > bestScore)
