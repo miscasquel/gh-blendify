@@ -211,17 +211,14 @@ namespace Blendify
             if (pending == null || e.ObjectCount != 1)
                 return;
 
-            IGH_DocumentObject added = null;
-            foreach (var obj in e.Objects)
+            foreach (var added in e.Objects)
             {
-                added = obj;
-                break;
-            }
-            if (added == null)
+                if (added == null)
+                    return;
+                _pending = null;
+                GhOps.ConnectToNewObject(sender, added, pending.Param, pending.FromInput);
                 return;
-
-            _pending = null;
-            GhOps.ConnectToNewObject(sender, added, pending.Param, pending.FromInput);
+            }
         }
 
         private void BeginInsertTracking(GH_CanvasMouseEvent e)
@@ -322,17 +319,13 @@ namespace Blendify
             if (data?.TopLevelObject == null)
                 return null;
 
-            switch (data.ObjectType)
-            {
-                // Components and floating parameters report doc_object when their body
-                // (rather than a grip or balloon) is picked.
-                case GH_ObjectSpecies.doc_object:
-                case GH_ObjectSpecies.component:
-                case GH_ObjectSpecies.parameter:
-                    break;
-                default:
-                    return null;
-            }
+            // Components and floating parameters report doc_object when their body
+            // (rather than a grip or balloon) is picked.
+            var species = data.ObjectType;
+            if (species != GH_ObjectSpecies.doc_object
+                && species != GH_ObjectSpecies.component
+                && species != GH_ObjectSpecies.parameter)
+                return null;
 
             var obj = data.TopLevelObject;
             return obj is IGH_Component || obj is IGH_Param ? obj : null;
@@ -389,15 +382,11 @@ namespace Blendify
             if (grip == null)
                 return false;
 
-            switch (grip.ObjectType)
-            {
-                case GH_ObjectSpecies.grip_in:
-                case GH_ObjectSpecies.grip_out:
-                case GH_ObjectSpecies.grip:
-                    break;
-                default:
-                    return false;
-            }
+            var species = grip.ObjectType;
+            if (species != GH_ObjectSpecies.grip_in
+                && species != GH_ObjectSpecies.grip_out
+                && species != GH_ObjectSpecies.grip)
+                return false;
 
             var param = grip.Parameter;
             if (param?.Attributes == null)
@@ -482,14 +471,10 @@ namespace Blendify
 
         private static bool IsInputGrip(IGH_Param param, IGH_Attributes attributes, float canvasX)
         {
-            switch (param.Kind)
-            {
-                case GH_ParamKind.input:
-                    return true;
-                case GH_ParamKind.output:
-                    return false;
-            }
-
+            if (param.Kind == GH_ParamKind.input)
+                return true;
+            if (param.Kind == GH_ParamKind.output)
+                return false;
             if (!attributes.HasInputGrip)
                 return false;
             if (!attributes.HasOutputGrip)
@@ -499,18 +484,6 @@ namespace Blendify
             return Math.Abs(attributes.OutputGrip.X - canvasX) >= Math.Abs(attributes.InputGrip.X - canvasX);
         }
 
-        private sealed class PendingConnect
-        {
-            public PendingConnect(IGH_Param param, bool fromInput, GH_PopupSearchDialog dialog)
-            {
-                Param = param;
-                FromInput = fromInput;
-                Dialog = dialog;
-            }
-
-            public IGH_Param Param { get; }
-            public bool FromInput { get; }
-            public GH_PopupSearchDialog Dialog { get; }
-        }
+        private sealed record PendingConnect(IGH_Param Param, bool FromInput, GH_PopupSearchDialog Dialog);
     }
 }

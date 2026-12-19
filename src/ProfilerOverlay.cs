@@ -286,11 +286,8 @@ namespace Blendify
         private static SolidBrush Brush(int red, int green, int blue)
             => new SolidBrush(Color.FromArgb(LabelAlpha, red, green, blue));
 
-        private static void ResetSuppression(GH_Canvas canvas)
-        {
-            // Recover from an interrupted previous paint before starting a new one.
-            CancelSuppression();
-        }
+        // Recover from an interrupted previous paint before starting a new one.
+        private static void ResetSuppression(GH_Canvas canvas) => CancelSuppression();
 
         private static void SuppressNativeTags(GH_Canvas canvas)
         {
@@ -300,43 +297,28 @@ namespace Blendify
                 return;
             }
 
-            if (_suppressionDepth == 0)
+            if (_suppressionDepth++ == 0)
             {
                 _savedThreshold = GH_ProfilerWidget.Threshold;
                 _hasSavedThreshold = _savedThreshold != HiddenThreshold;
                 if (_hasSavedThreshold)
                     GH_ProfilerWidget.Threshold = HiddenThreshold;
             }
-
-            _suppressionDepth++;
         }
 
-        private static void RestoreNativeTags(GH_Canvas canvas)
-        {
-            EndSuppression();
-        }
+        private static void RestoreNativeTags(GH_Canvas canvas) => EndSuppression();
 
-        private static void RestoreAfterInterruption(GH_Canvas canvas)
-        {
-            if (_suppressionDepth > 0)
-                CancelSuppression();
-        }
+        private static void RestoreAfterInterruption(GH_Canvas canvas) => CancelSuppression();
 
         private static void EndSuppression()
         {
-            if (_suppressionDepth <= 0)
+            if (_suppressionDepth > 0)
+                _suppressionDepth--;
+            if (_suppressionDepth == 0 && _hasSavedThreshold)
             {
-                _suppressionDepth = 0;
-                return;
-            }
-
-            _suppressionDepth--;
-            if (_suppressionDepth != 0)
-                return;
-
-            if (_hasSavedThreshold)
                 GH_ProfilerWidget.Threshold = _savedThreshold;
-            _hasSavedThreshold = false;
+                _hasSavedThreshold = false;
+            }
         }
 
         private static void CancelSuppression()
