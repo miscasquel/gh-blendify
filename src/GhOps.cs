@@ -17,20 +17,11 @@ namespace Blendify
     /// <summary>A single wire in the document.</summary>
     internal readonly record struct WireInfo(IGH_Param Source, IGH_Param Target);
 
-    /// <summary>
-    /// A prepared insertion into a wire. Input is a free input on the inserted object,
-    /// or null when it has none; Output feeds the wire target.
-    /// </summary>
+    /// <summary>Prepared wire insertion; Input is optional and Output feeds the wire target.</summary>
     internal readonly record struct WireInsertion(
-        IGH_Param WireSource,
-        IGH_Param WireTarget,
-        IGH_Param Input,
-        IGH_Param Output);
+        IGH_Param WireSource, IGH_Param WireTarget, IGH_Param Input, IGH_Param Output);
 
-    /// <summary>
-    /// Document wire queries and mutations. Mutations mirror Grasshopper's own wire
-    /// operations, including undo records.
-    /// </summary>
+    /// <summary>Document wire queries and mutations, mirroring Grasshopper's undo records.</summary>
     internal static class GhOps
     {
         public static readonly Pen WireHighlightPen = new Pen(Color.FromArgb(255, 255, 200, 40), 3.5f)
@@ -107,10 +98,8 @@ namespace Blendify
         }
 
         /// <summary>
-        /// Inserts one relay per distinct source among the given wires. Each relay is placed
-        /// at the midpoint of all stroke/wire intersections for that source, and every swept
-        /// link is rerouted so its target reads from its source's relay. All changes share one
-        /// undo step.
+        /// Inserts one relay per distinct source, at the midpoint of its swept intersection
+        /// points, and reroutes that source's swept links through it in one undo step.
         /// </summary>
         public static List<GH_Relay> MergeWires(
             GH_Document document,
@@ -118,52 +107,39 @@ namespace Blendify
             IReadOnlyList<PointF> stroke,
             float tolerance)
         {
-            var sources = new List<IGH_Param>();
-            var bySource = new Dictionary<IGH_Param, List<WireInfo>>(ReferenceEqualityComparer.Instance);
-            foreach (var wire in wires)
-            {
-                if (wire.Source == null)
-                    continue;
-                if (!bySource.TryGetValue(wire.Source, out var group))
-                {
-                    group = new List<WireInfo>();
-                    bySource.Add(wire.Source, group);
-                    sources.Add(wire.Source);
-                }
-                group.Add(wire);
-            }
-
-            var relays = new List<GH_Relay>(sources.Count);
-            if (sources.Count == 0)
+            var groups = wires.Where(wire => wire.Source != null)
+                .GroupBy(wire => wire.Source, (IEqualityComparer<IGH_Param>)ReferenceEqualityComparer.Instance)
+                .ToList();
+            var relays = new List<GH_Relay>(groups.Count);
+            if (groups.Count == 0)
                 return relays;
 
             var record = new GH_UndoRecord(
-                sources.Count == 1 ? "Blendify: Insert Relay" : "Blendify: Insert Relays");
+                groups.Count == 1 ? "Blendify: Insert Relay" : "Blendify: Insert Relays");
 
-            foreach (var source in sources)
+            foreach (var group in groups)
             {
-                var group = bySource[source];
                 var relay = new GH_Relay();
                 relay.CreateAttributes();
                 relay.Attributes.Pivot = MidpointOfIntersections(group, stroke, tolerance);
-                relay.WireDisplay = group[0].Target.WireDisplay;
+                relay.WireDisplay = group.First().Target.WireDisplay;
                 relay.ExpirePreview(false);
                 document.AddObject(relay, false, int.MaxValue);
 
                 record.AddAction(new GH_AddObjectAction(relay));
                 record.AddAction(new GH_WireAction(relay));
 
-                relay.AddSource(source);
+                relay.AddSource(group.Key);
                 relay.ResolveDisplayName();
                 relays.Add(relay);
             }
 
             AddWireActions(record, wires.Select(wire => wire.Target));
 
-            for (int i = 0; i < sources.Count; i++)
+            for (int i = 0; i < groups.Count; i++)
             {
                 var relay = relays[i];
-                foreach (var wire in bySource[sources[i]])
+                foreach (var wire in groups[i])
                     wire.Target.ReplaceSource(wire.Source, relay);
             }
 
@@ -192,7 +168,7 @@ namespace Blendify
         }
 
         private static PointF MidpointOfIntersections(
-            List<WireInfo> wires,
+            IEnumerable<WireInfo> wires,
             IReadOnlyList<PointF> stroke,
             float tolerance)
         {
@@ -214,12 +190,14 @@ namespace Blendify
 
             if (points.Count == 0)
             {
-                var wire = wires[0];
-                if (stroke.Count > 0 && wire.Source.Attributes != null && wire.Target.Attributes != null)
+                var wire = wires.First();
+                var sourceAttributes = wire.Source.Attributes;
+                var targetAttributes = wire.Target.Attributes;
+                if (stroke.Count > 0 && sourceAttributes != null && targetAttributes != null)
                 {
                     return WireGeometry.NearestPointOnWire(
-                        wire.Source.Attributes.OutputGrip,
-                        wire.Target.Attributes.InputGrip,
+                        sourceAttributes.OutputGrip,
+                        targetAttributes.InputGrip,
                         stroke[stroke.Count - 1]);
                 }
                 return stroke.Count > 0 ? stroke[stroke.Count - 1] : PointF.Empty;
@@ -249,9 +227,8 @@ namespace Blendify
         }
 
         /// <summary>
-        /// Connects a newly created object to the socket a wire was pulled from.
-        /// Mirrors Grasshopper's wire-drop semantics (replace sources) and undo handling.
-        /// Returns false when the object has no compatible socket.
+        /// Connects a newly created object to the socket a wire was pulled from, replacing
+        /// sources like Grasshopper's wire drop. Returns false when no socket is compatible.
         /// </summary>
         public static bool ConnectToNewObject(GH_Document document, IGH_DocumentObject obj, IGH_Param dragged, bool draggedFromInput)
         {
@@ -273,63 +250,48 @@ namespace Blendify
             return true;
         }
 
-        /// <summary>
-        /// Whether an object can be spliced onto a wire. Its outputs must all be free;
-        /// inputs may already be connected. A free input is optional because Blender also
-        /// allows nodes without inputs to be inserted on the output side.
-        /// </summary>
+        /// <summary>Whether every output is free, so the object can be spliced onto a wire.</summary>
         public static bool IsOutputSideUnconnected(IGH_DocumentObject obj)
         {
             switch (obj)
             {
                 case IGH_Component component:
-                    if (component.Params.Output.Count == 0)
-                        return false;
-                    foreach (var output in component.Params.Output)
-                    {
-                        if (!IsFree(output, true))
-                            return false;
-                    }
-                    return true;
-
+                    return component.Params.Output.Count > 0
+                        && AllFree(component.Params.Output, true);
                 case IGH_Param param:
                     return HasGrip(param, true) && IsFree(param, true);
-
                 default:
                     return false;
             }
         }
 
-        /// <summary>
-        /// Whether none of an object's inputs are connected. The wire's source is only
-        /// wired into the object when this is true; otherwise its input wiring is left
-        /// untouched and only the downstream side is reconnected.
-        /// </summary>
+        /// <summary>Whether none of the object's inputs are connected.</summary>
         public static bool IsInputSideUnconnected(IGH_DocumentObject obj)
         {
             switch (obj)
             {
                 case IGH_Component component:
-                    foreach (var input in component.Params.Input)
-                    {
-                        if (!IsFree(input, false))
-                            return false;
-                    }
-                    return true;
-
+                    return AllFree(component.Params.Input, false);
                 case IGH_Param param:
                     return !HasGrip(param, false) || IsFree(param, false);
-
                 default:
                     return false;
             }
         }
 
+        private static bool AllFree(IEnumerable<IGH_Param> parameters, bool output)
+        {
+            foreach (var parameter in parameters)
+            {
+                if (!IsFree(parameter, output))
+                    return false;
+            }
+            return true;
+        }
+
         /// <summary>
-        /// Finds the wire under a canvas point and prepares an insertion for the object.
-        /// The wire's source feeds a free node input only when none of its inputs are
-        /// connected. Otherwise just the downstream side is connected to the object's
-        /// output, leaving the old source unconnected.
+        /// Prepares an insertion for the wire under a point. The old source also feeds a
+        /// free input only when none of the object's inputs are connected.
         /// </summary>
         public static bool TryFindWireInsertion(
             GH_Document document,
