@@ -9,7 +9,7 @@ Blender-style mouse controls for the Grasshopper canvas (Rhino 8 / 9, Windows an
 | **Middle mouse drag** | Pan the canvas (replaces GH's MMB radial menu; space bar still opens it). |
 | **Shift + right-drag across wires** | On release, insert one Relay per distinct source output among the wires the stroke crosses. Each relay is placed at the midpoint of the stroke/wire intersections for its source and reroutes that source's swept links through itself (one undo step). A trail and wire highlights preview the relays while dragging; a plain Shift+RMB click does nothing. |
 | **Ctrl + right-drag across wires** | Cut every wire the stroke crosses (single undo step). |
-| **Drag a wire from a socket and release without connecting** | Open the component search filtered to components and parameters with a compatible output (when dragged from an input) or input (when dragged from an output), prioritising exact socket-type matches and core Grasshopper components; the created component is auto-connected to the best compatible socket. |
+| **Drag a wire from a socket and release without connecting** | Open the component search filtered to components and parameters with a compatible output (when dragged from an input) or input (when dragged from an output), showing suggestions immediately without typing, prioritising exact socket-type matches and core Grasshopper components; the created component is auto-connected to the best compatible socket. |
 | **Drag a node with free outputs onto a wire** | Insert/splice it into a wire its bounding box intersects. Eligible wires highlight while dragging; the eligible wire closest to the cursor is highlighted and used on drop. The wire's source feeds the free node input best matching its data only when none of the node's inputs are connected, and the node's output best matching the wire's target replaces the wire's target source. Otherwise the old source is left unconnected. |
 
 With Grasshopper's Profiler widget enabled (*Display → Canvas Widgets → Profiler*),
@@ -60,7 +60,10 @@ with Rhino, so there is nothing else to install.
 - `Ctrl + RMB` no longer zooms; use the mouse wheel (or plain `RMB drag` to pan).
 - The link-search popup is Grasshopper's own search dialog, but Blendify filters its hit
   list to candidates with a compatible socket on the side the wire needs: outputs when
-  dragging from an input, inputs when dragging from an output. Types must match exactly or
+  dragging from an input, inputs when dragging from an output. The popup opens with a
+  suggested list of those compatible objects before anything is typed (ordered by the
+  same socket/core priority, then alphabetically); typing narrows the list as usual.
+  Types must match exactly or
   be assignable in the wire's direction (generic sockets and unknown types also match);
   auto-connect picks the best compatible socket and wires it automatically (exact match >
   assignable in the wire's direction > generic, with a socket whose name matches the

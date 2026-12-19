@@ -18,9 +18,10 @@ namespace Blendify
     /// <summary>
     /// Filters the hit list of Grasshopper's link-search popup to candidates with a socket
     /// on the side of the wire: outputs when the wire was pulled from an input, inputs when
-    /// it was pulled from an output. Hits are ranked with boosts for exact socket types and
-    /// core Grasshopper libraries. The popup's hit list is private, so it is reached through
-    /// a guard that disables filtering if Grasshopper's internals change.
+    /// it was pulled from an output. An empty query shows suggestions for all compatible
+    /// objects. Hits are ranked with boosts for exact socket types and core Grasshopper
+    /// libraries. The popup's hit list is private, so it is reached through a guard that
+    /// disables filtering if Grasshopper's internals change.
     /// </summary>
     internal sealed class LinkSearchFilter
     {
@@ -31,10 +32,16 @@ namespace Blendify
         private static readonly Dictionary<Guid, bool> CoreLibraries =
             new Dictionary<Guid, bool>();
 
+        // Grasshopper's dialog refuses to insert a hit while its search box is empty.
+        // A zero-width character keeps the visible box blank but passes that check.
+        private const string EmptyQuerySentinel = "\u200B";
+        private const double SuggestionWeight = 1.0;
+
         private readonly GH_PopupSearchDialog _dialog;
         private readonly TextBox _searchBox;
         private readonly Type _draggedType;
         private readonly bool _draggedFromInput;
+        private bool _updatingText;
 
         private LinkSearchFilter(
             GH_PopupSearchDialog dialog,
@@ -66,39 +73,140 @@ namespace Blendify
 
             var filter = new LinkSearchFilter(dialog, searchBox, dragged.Type, draggedFromInput);
             searchBox.TextChanged += filter.OnTextChanged;
-            dialog.FormClosed += (s, e) => searchBox.TextChanged -= filter.OnTextChanged;
+            dialog.Load += filter.OnDialogLoad;
+            dialog.FormClosed += (s, e) =>
+            {
+                searchBox.TextChanged -= filter.OnTextChanged;
+                dialog.Load -= filter.OnDialogLoad;
+            };
+        }
+
+        private void OnDialogLoad(object sender, EventArgs e)
+        {
+            try
+            {
+                if (!HasQueryText(_searchBox.Text))
+                    SetSearchText(EmptyQuerySentinel, 1);
+                ApplyFilter();
+            }
+            catch
+            {
+                Disable();
+            }
         }
 
         private void OnTextChanged(object sender, EventArgs e)
         {
+            if (_updatingText)
+                return;
+
             try
             {
+                string raw = _searchBox.Text ?? string.Empty;
+                bool hasSentinel = raw.IndexOf(EmptyQuerySentinel, StringComparison.Ordinal) >= 0;
+                string query = hasSentinel
+                    ? raw.Replace(EmptyQuerySentinel, string.Empty)
+                    : raw;
+
+                if (!hasSentinel && !HasQueryText(query))
+                {
+                    SetSearchText(EmptyQuerySentinel, 1);
+                    ApplyFilter();
+                    return;
+                }
+
+                if (hasSentinel && HasQueryText(query))
+                {
+                    int caret = Math.Min(_searchBox.SelectionStart, raw.Length);
+                    int removedBeforeCaret = 0;
+                    for (int i = 0; i < caret; i++)
+                    {
+                        if (raw[i] == EmptyQuerySentinel[0])
+                            removedBeforeCaret++;
+                    }
+                    SetSearchText(query, caret - removedBeforeCaret);
+                    ApplyFilter();
+                    return;
+                }
+
                 ApplyFilter();
             }
             catch
             {
                 // Leave stock Grasshopper search working if its private layout changes.
-                _searchBox.TextChanged -= OnTextChanged;
+                Disable();
+            }
+        }
+
+        private static bool HasQueryText(string text)
+            => !string.IsNullOrWhiteSpace(text);
+
+        private void SetSearchText(string text, int caret)
+        {
+            _updatingText = true;
+            try
+            {
+                _searchBox.Text = text;
+                _searchBox.SelectionStart = Math.Max(0, Math.Min(caret, _searchBox.TextLength));
+                _searchBox.SelectionLength = 0;
+            }
+            finally
+            {
+                _updatingText = false;
+            }
+        }
+
+        private void Disable()
+        {
+            _searchBox.TextChanged -= OnTextChanged;
+            _dialog.Load -= OnDialogLoad;
+            try
+            {
+                string text = _searchBox.Text;
+                if (text != null && text.IndexOf(EmptyQuerySentinel, StringComparison.Ordinal) >= 0)
+                {
+                    _updatingText = true;
+                    try
+                    {
+                        _searchBox.Text = text.Replace(EmptyQuerySentinel, string.Empty);
+                    }
+                    finally
+                    {
+                        _updatingText = false;
+                    }
+                }
+            }
+            catch
+            {
             }
         }
 
         private void ApplyFilter()
         {
             var hitList = Bridge.GetHitList(_dialog);
-            if (hitList == null || hitList.Count == 0)
+            if (hitList == null)
                 return;
 
-            bool implied = Bridge.IsImplied(_dialog);
+            string query = (_searchBox.Text ?? string.Empty)
+                .Replace(EmptyQuerySentinel, string.Empty);
             var ranked = new List<RankedHit>();
-            foreach (var hit in hitList)
+            if (!HasQueryText(query))
             {
-                var candidate = RankHit(hit);
-                if (candidate.HasValue)
-                    ranked.Add(candidate.Value);
+                AddSuggestions(ranked);
             }
+            else
+            {
+                bool implied = Bridge.IsImplied(_dialog);
+                foreach (var hit in hitList)
+                {
+                    var candidate = RankHit(hit);
+                    if (candidate.HasValue)
+                        ranked.Add(candidate.Value);
+                }
 
-            if (!implied)
-                AddSearchHits(ranked, hitList);
+                if (!implied)
+                    AddSearchHits(ranked, hitList);
+            }
 
             ranked.Sort((a, b) => CompareRank(b, a));
             int limit = ResultLimit;
@@ -107,7 +215,13 @@ namespace Blendify
 
             hitList.Clear();
             foreach (var candidate in ranked)
-                hitList.Add(candidate.Hit);
+            {
+                object hit = candidate.Hit;
+                if (hit == null && candidate.Proxy != null)
+                    hit = Bridge.CreateProxyHit(candidate.MatchWeight, candidate.Proxy);
+                if (hit != null)
+                    hitList.Add(hit);
+            }
 
             if (hitList.Count == 0)
             {
@@ -119,12 +233,33 @@ namespace Blendify
             _dialog.ClearMessage();
         }
 
+        private void AddSuggestions(List<RankedHit> ranked)
+        {
+            var proxies = Instances.ComponentServer.ObjectProxies;
+            if (proxies == null)
+                return;
+
+            var seen = new HashSet<Guid>();
+            foreach (var proxy in proxies)
+            {
+                if (proxy == null || proxy.Exposure == GH_Exposure.hidden
+                    || !seen.Add(proxy.Guid))
+                    continue;
+
+                var candidate = MakeProxyRank(proxy, null, SuggestionWeight);
+                if (candidate.HasValue)
+                    ranked.Add(candidate.Value);
+            }
+        }
+
         private static int ResultLimit
             => Math.Min(Math.Max(CentralSettings.CanvasMaxSearchResults, 3), 30);
 
         private void AddSearchHits(List<RankedHit> ranked, IList existingHits)
         {
-            string text = _searchBox.Text.Trim();
+            string text = (_searchBox.Text ?? string.Empty)
+                .Replace(EmptyQuerySentinel, string.Empty)
+                .Trim();
             if (text.Length == 0)
                 return;
 
@@ -163,30 +298,22 @@ namespace Blendify
                 if (proxy == null || existing.Contains(proxy.Guid))
                     continue;
 
-                int compatibility = SocketMatchScore(GetProxySignature(proxy));
-                if (compatibility < 2)
+                var candidate = MakeProxyRank(proxy, null, weight);
+                if (!candidate.HasValue)
+                    continue;
+                if (worstIndex >= 0 && CompareRank(candidate.Value, ranked[worstIndex]) <= 0)
                     continue;
 
-                bool core = IsCoreLibrary(proxy);
-                var candidate = new RankedHit(
-                    null,
-                    compatibility,
-                    core,
-                    weight,
-                    SocketMatching.PriorityWeight(weight, compatibility, core));
-                if (worstIndex >= 0 && CompareRank(candidate, ranked[worstIndex]) <= 0)
-                    continue;
-
-                candidate = candidate with { Hit = Bridge.CreateProxyHit(weight, proxy) };
+                var hit = candidate.Value with { Hit = Bridge.CreateProxyHit(weight, proxy) };
                 existing.Add(proxy.Guid);
                 if (worstIndex >= 0)
                 {
-                    ranked[worstIndex] = candidate;
+                    ranked[worstIndex] = hit;
                     worstIndex = WorstIndex(ranked);
                 }
                 else
                 {
-                    ranked.Add(candidate);
+                    ranked.Add(hit);
                     if (ranked.Count == limit)
                         worstIndex = WorstIndex(ranked);
                 }
@@ -215,26 +342,34 @@ namespace Blendify
             result = a.CoreLibrary.CompareTo(b.CoreLibrary);
             if (result != 0)
                 return result;
-            return a.MatchWeight.CompareTo(b.MatchWeight);
+            result = a.MatchWeight.CompareTo(b.MatchWeight);
+            if (result != 0)
+                return result;
+            // Earlier alphabetically wins: CompareRank treats higher values as better.
+            return string.Compare(b.Name, a.Name, StringComparison.OrdinalIgnoreCase);
+        }
+
+        private RankedHit? MakeProxyRank(IGH_ObjectProxy proxy, object hit, double weight)
+        {
+            int compatibility = SocketMatchScore(GetProxySignature(proxy));
+            if (compatibility < 2)
+                return null;
+            bool core = IsCoreLibrary(proxy);
+            return new RankedHit(
+                hit,
+                proxy,
+                compatibility,
+                core,
+                weight,
+                SocketMatching.PriorityWeight(weight, compatibility, core),
+                proxy.Desc?.Name ?? string.Empty);
         }
 
         private RankedHit? RankHit(object hit)
         {
             var proxy = Bridge.GetProxy(hit);
             if (proxy != null)
-            {
-                int compatibility = SocketMatchScore(GetProxySignature(proxy));
-                if (compatibility < 2)
-                    return null;
-                bool core = IsCoreLibrary(proxy);
-                double proxyWeight = Bridge.GetWeight(hit);
-                return new RankedHit(
-                    hit,
-                    compatibility,
-                    core,
-                    proxyWeight,
-                    SocketMatching.PriorityWeight(proxyWeight, compatibility, core));
-            }
+                return MakeProxyRank(proxy, hit, Bridge.GetWeight(hit));
 
             var cluster = Bridge.GetCluster(hit);
             if (cluster == null)
@@ -245,10 +380,12 @@ namespace Blendify
             double weight = Bridge.GetWeight(hit);
             return new RankedHit(
                 hit,
+                null,
                 clusterCompatibility,
                 false,
                 weight,
-                SocketMatching.PriorityWeight(weight, clusterCompatibility, false));
+                SocketMatching.PriorityWeight(weight, clusterCompatibility, false),
+                cluster.NickName ?? string.Empty);
         }
 
         private int SocketMatchScore(SocketSignature signature)
@@ -342,7 +479,13 @@ namespace Blendify
         }
 
         private readonly record struct RankedHit(
-            object Hit, int Compatibility, bool CoreLibrary, double MatchWeight, double Priority);
+            object Hit,
+            IGH_ObjectProxy Proxy,
+            int Compatibility,
+            bool CoreLibrary,
+            double MatchWeight,
+            double Priority,
+            string Name);
 
         private readonly record struct SocketSignature(Type[] Inputs, Type[] Outputs)
         {
