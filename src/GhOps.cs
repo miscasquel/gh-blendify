@@ -387,7 +387,7 @@ namespace Blendify
 
             IGH_Param best = null;
             int bestScore = int.MinValue;
-            bool bestNameMatch = false;
+            bool bestAliasMatch = false;
             foreach (var candidate in output ? component.Params.Output : component.Params.Input)
             {
                 if (!HasGrip(candidate, output) || !IsFree(candidate, output))
@@ -395,19 +395,30 @@ namespace Blendify
                 int score = output
                     ? CompatibilityScore(candidate, other)
                     : CompatibilityScore(other, candidate);
-                bool nameMatch = SocketMatching.NameMatch(SocketName(other), SocketName(candidate));
-                if (SocketMatching.IsBetter(score, nameMatch, bestScore, bestNameMatch))
+                bool aliasMatch = SocketMatching.AliasMatch(
+                    SocketAliases(other), SocketAliases(candidate));
+                if (SocketMatching.IsBetter(score, aliasMatch, bestScore, bestAliasMatch))
                 {
                     bestScore = score;
-                    bestNameMatch = nameMatch;
+                    bestAliasMatch = aliasMatch;
                     best = candidate;
                 }
             }
             return best;
         }
 
-        private static string SocketName(IGH_Param param)
-            => string.IsNullOrWhiteSpace(param?.Name) ? param?.NickName : param.Name;
+        internal static string[] SocketAliases(IGH_Param param)
+        {
+            if (param == null)
+                return Array.Empty<string>();
+            if (string.IsNullOrWhiteSpace(param.Name))
+                return string.IsNullOrWhiteSpace(param.NickName)
+                    ? Array.Empty<string>()
+                    : new[] { param.NickName };
+            if (string.IsNullOrWhiteSpace(param.NickName))
+                return new[] { param.Name };
+            return new[] { param.Name, param.NickName };
+        }
 
         internal static bool HasGrip(IGH_Param param, bool output)
         {
@@ -450,7 +461,7 @@ namespace Blendify
 
             IGH_Param best = null;
             int bestScore = int.MinValue;
-            bool bestNameMatch = false;
+            bool bestAliasMatch = false;
             foreach (var candidate in candidates)
             {
                 int score = wantOutput
@@ -460,11 +471,12 @@ namespace Blendify
                     continue; // Grasshopper's any-connection fallback is not a real match.
                 if (!wantOutput && candidate.Sources != null && candidate.Sources.Count > 0)
                     score -= 1; // Prefer sockets that are still free.
-                bool nameMatch = SocketMatching.NameMatch(SocketName(other), SocketName(candidate));
-                if (SocketMatching.IsBetter(score, nameMatch, bestScore, bestNameMatch))
+                bool aliasMatch = SocketMatching.AliasMatch(
+                    SocketAliases(other), SocketAliases(candidate));
+                if (SocketMatching.IsBetter(score, aliasMatch, bestScore, bestAliasMatch))
                 {
                     bestScore = score;
-                    bestNameMatch = nameMatch;
+                    bestAliasMatch = aliasMatch;
                     best = candidate;
                 }
             }

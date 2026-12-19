@@ -40,6 +40,7 @@ namespace Blendify
         private readonly GH_PopupSearchDialog _dialog;
         private readonly TextBox _searchBox;
         private readonly Type _draggedType;
+        private readonly string[] _draggedAliases;
         private readonly bool _draggedFromInput;
         private bool _updatingText;
 
@@ -47,11 +48,13 @@ namespace Blendify
             GH_PopupSearchDialog dialog,
             TextBox searchBox,
             Type draggedType,
+            string[] draggedAliases,
             bool draggedFromInput)
         {
             _dialog = dialog;
             _searchBox = searchBox;
             _draggedType = draggedType;
+            _draggedAliases = draggedAliases;
             _draggedFromInput = draggedFromInput;
         }
 
@@ -71,7 +74,12 @@ namespace Blendify
             if (searchBox == null)
                 return;
 
-            var filter = new LinkSearchFilter(dialog, searchBox, dragged.Type, draggedFromInput);
+            var filter = new LinkSearchFilter(
+                dialog,
+                searchBox,
+                dragged.Type,
+                GhOps.SocketAliases(dragged),
+                draggedFromInput);
             searchBox.TextChanged += filter.OnTextChanged;
             dialog.Load += filter.OnDialogLoad;
             dialog.FormClosed += (s, e) =>
@@ -351,17 +359,17 @@ namespace Blendify
 
         private RankedHit? MakeProxyRank(IGH_ObjectProxy proxy, object hit, double weight)
         {
-            int compatibility = SocketMatchScore(GetProxySignature(proxy));
-            if (compatibility < 2)
+            var match = MatchSignature(GetProxySignature(proxy));
+            if (match.Compatibility < 2)
                 return null;
             bool core = IsCoreLibrary(proxy);
             return new RankedHit(
                 hit,
                 proxy,
-                compatibility,
+                match.Compatibility,
                 core,
                 weight,
-                SocketMatching.PriorityWeight(weight, compatibility, core),
+                SocketMatching.PriorityWeight(weight, match.Compatibility, core, match.AliasMatch),
                 proxy.Desc?.Name ?? string.Empty);
         }
 
@@ -374,36 +382,43 @@ namespace Blendify
             var cluster = Bridge.GetCluster(hit);
             if (cluster == null)
                 return null;
-            int clusterCompatibility = SocketMatchScore(BuildSignature(cluster));
-            if (clusterCompatibility < 2)
+            var match = MatchSignature(BuildSignature(cluster));
+            if (match.Compatibility < 2)
                 return null;
             double weight = Bridge.GetWeight(hit);
             return new RankedHit(
                 hit,
                 null,
-                clusterCompatibility,
+                match.Compatibility,
                 false,
                 weight,
-                SocketMatching.PriorityWeight(weight, clusterCompatibility, false),
+                SocketMatching.PriorityWeight(weight, match.Compatibility, false, match.AliasMatch),
                 cluster.NickName ?? string.Empty);
         }
 
-        private int SocketMatchScore(SocketSignature signature)
+        private SocketMatch MatchSignature(SocketSignature signature)
         {
-            int best = 0;
-            if (_draggedFromInput)
+            int bestCompatibility = 0;
+            bool bestAliasMatch = false;
+            var ports = _draggedFromInput ? signature.Outputs : signature.Inputs;
+            foreach (var port in ports)
             {
-                // The new object must provide a producer for the dragged input.
-                foreach (var producer in signature.Outputs)
-                    best = Math.Max(best, SocketMatching.Score(producer, _draggedType, GenericType));
+                // Pulling from an input needs a producer, and vice versa.
+                int compatibility = _draggedFromInput
+                    ? SocketMatching.Score(port.Type, _draggedType, GenericType)
+                    : SocketMatching.Score(_draggedType, port.Type, GenericType);
+                bool aliasMatch = SocketMatching.AliasMatch(_draggedAliases, port.Aliases);
+                if (SocketMatching.IsBetter(
+                    compatibility,
+                    aliasMatch,
+                    bestCompatibility,
+                    bestAliasMatch))
+                {
+                    bestCompatibility = compatibility;
+                    bestAliasMatch = aliasMatch;
+                }
             }
-            else
-            {
-                // The new object must provide a consumer for the dragged output.
-                foreach (var consumer in signature.Inputs)
-                    best = Math.Max(best, SocketMatching.Score(_draggedType, consumer, GenericType));
-            }
-            return best;
+            return new SocketMatch(bestCompatibility, bestAliasMatch);
         }
 
         private static bool IsCoreLibrary(IGH_ObjectProxy proxy)
@@ -435,8 +450,8 @@ namespace Blendify
 
         private static SocketSignature BuildSignature(IGH_DocumentObject obj)
         {
-            var inputs = new List<Type>();
-            var outputs = new List<Type>();
+            var inputs = new List<SocketPort>();
+            var outputs = new List<SocketPort>();
             switch (obj)
             {
                 case IGH_Component component:
@@ -445,22 +460,25 @@ namespace Blendify
                         foreach (var input in component.Params.Input)
                         {
                             if (input != null)
-                                inputs.Add(input.Type);
+                                inputs.Add(new SocketPort(input.Type, GhOps.SocketAliases(input)));
                         }
                         foreach (var output in component.Params.Output)
                         {
                             if (output != null)
-                                outputs.Add(output.Type);
+                                outputs.Add(new SocketPort(output.Type, GhOps.SocketAliases(output)));
                         }
                     }
                     break;
 
                 case IGH_Param param:
+                {
+                    var aliases = GhOps.SocketAliases(param);
                     if (GhOps.HasGrip(param, false))
-                        inputs.Add(param.Type);
+                        inputs.Add(new SocketPort(param.Type, aliases));
                     if (GhOps.HasGrip(param, true))
-                        outputs.Add(param.Type);
+                        outputs.Add(new SocketPort(param.Type, aliases));
                     break;
+                }
             }
             return new SocketSignature(inputs.ToArray(), outputs.ToArray());
         }
@@ -487,10 +505,14 @@ namespace Blendify
             double Priority,
             string Name);
 
-        private readonly record struct SocketSignature(Type[] Inputs, Type[] Outputs)
+        private readonly record struct SocketMatch(int Compatibility, bool AliasMatch);
+
+        private readonly record struct SocketPort(Type Type, string[] Aliases);
+
+        private readonly record struct SocketSignature(SocketPort[] Inputs, SocketPort[] Outputs)
         {
             public static readonly SocketSignature Empty =
-                new SocketSignature(Array.Empty<Type>(), Array.Empty<Type>());
+                new SocketSignature(Array.Empty<SocketPort>(), Array.Empty<SocketPort>());
         }
 
         private sealed class BridgeInfo

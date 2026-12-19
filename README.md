@@ -9,7 +9,7 @@ Blender-style mouse controls for the Grasshopper canvas (Rhino 8 / 9, Windows an
 | **Middle mouse drag** | Pan the canvas (replaces GH's MMB radial menu; space bar still opens it). |
 | **Shift + right-drag across wires** | On release, insert one Relay per distinct source output among the wires the stroke crosses. Each relay is placed at the midpoint of the stroke/wire intersections for its source and reroutes that source's swept links through itself (one undo step). A trail and wire highlights preview the relays while dragging; a plain Shift+RMB click does nothing. |
 | **Ctrl + right-drag across wires** | Cut every wire the stroke crosses (single undo step). |
-| **Drag a wire from a socket and release without connecting** | Open the component search filtered to components and parameters with a compatible output (when dragged from an input) or input (when dragged from an output), showing suggestions immediately without typing, prioritising exact socket-type matches and core Grasshopper components; the created component is auto-connected to the best compatible socket. |
+| **Drag a wire from a socket and release without connecting** | Open the component search filtered to components and parameters with a compatible output (when dragged from an input) or input (when dragged from an output), showing suggestions immediately without typing, prioritising exact socket-type matches, matching socket aliases (name/nickname) and core Grasshopper components; the created component is auto-connected to the best weighted compatible socket. |
 | **Drag a node with free outputs onto a wire** | Insert/splice it into a wire its bounding box intersects. Eligible wires highlight while dragging; the eligible wire closest to the cursor is highlighted and used on drop. The wire's source feeds the free node input best matching its data only when none of the node's inputs are connected, and the node's output best matching the wire's target replaces the wire's target source. Otherwise the old source is left unconnected. |
 
 With Grasshopper's Profiler widget enabled (*Display → Canvas Widgets → Profiler*),
@@ -65,12 +65,12 @@ with Rhino, so there is nothing else to install.
   same socket/core priority, then alphabetically); typing narrows the list as usual.
   Types must match exactly or
   be assignable in the wire's direction (generic sockets and unknown types also match);
-  auto-connect picks the best compatible socket and wires it automatically (exact match >
-  assignable in the wire's direction > generic, with a socket whose name matches the
-  dragged socket breaking ties). Hits are ordered with Grasshopper's match
-  weight boosted 2× for an exact socket-type match (`Surface` → `Surface` beats `Surface` →
-  generic `Geometry`) and 1.5× for a core (vanilla) Grasshopper library object; clusters
-  and user objects count as non-core.
+  exact types outrank compatible ones, socket aliases (matching parameter name or
+  nickname, case-insensitive) add a 1.5× boost without outranking an exact type, and core
+  Grasshopper libraries add another 1.5×. Auto-connect picks the highest-weighted
+  compatible socket and wires it automatically. Hits are ordered with Grasshopper's match
+  weight boosted by the same socket-type, alias and core-library weights; clusters and
+  user objects count as non-core.
 - The link-search popup opens whenever a wire drag ends without Grasshopper making a
   connection, even when the release is over a group or another wire. Releasing outside the
   canvas or cancelling with `Esc` does not open it.
@@ -78,8 +78,7 @@ with Rhino, so there is nothing else to install.
   outputs are all unconnected. A wire is eligible only when its curve intersects the
   dragged node's bounding box; the eligible wire closest to the cursor is highlighted and
   receives the insertion. If none of the node's inputs are connected, the wire's old
-  source feeds the free input most compatible with it (a same-named socket breaks ties).
-  If any input is already wired, its
+  source feeds the highest-weighted free input. If any input is already wired, its
   inputs are left untouched and only the downstream side is reconnected through the
   output most compatible with the wire target, leaving the old source unconnected; the
   cable is effectively cut upstream. Hold `Alt` on release to suppress the automatic
@@ -144,8 +143,8 @@ tests/
 
 ## Credits
 
-The socket-name tie-breaker in auto-connect and wire insertion was inspired by
-[WireSensei](https://github.com/taqialdean/WireSensei) by Taqieddin.
+Socket-alias (name or nickname) matching in socket selection and link-search ranking was
+inspired by [WireSensei](https://github.com/taqialdean/WireSensei) by Taqieddin.
 
 ## License
 
