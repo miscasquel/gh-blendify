@@ -5,6 +5,7 @@ using System;
 using System.Collections.Generic;
 using System.Drawing;
 using System.Drawing.Drawing2D;
+using System.Linq;
 using Grasshopper.Kernel;
 using Grasshopper.Kernel.Special;
 using Grasshopper.Kernel.Types;
@@ -14,38 +15,17 @@ using Grasshopper.Kernel.Undo.Actions;
 namespace Blendify
 {
     /// <summary>A single wire in the document.</summary>
-    internal readonly struct WireInfo
-    {
-        public WireInfo(IGH_Param source, IGH_Param target)
-        {
-            Source = source;
-            Target = target;
-        }
+    internal readonly record struct WireInfo(IGH_Param Source, IGH_Param Target);
 
-        public readonly IGH_Param Source;
-        public readonly IGH_Param Target;
-    }
-
-    /// <summary>A prepared insertion of a document object into an existing wire.</summary>
-    internal readonly struct WireInsertion
-    {
-        public WireInsertion(IGH_Param wireSource, IGH_Param wireTarget, IGH_Param input, IGH_Param output)
-        {
-            WireSource = wireSource;
-            WireTarget = wireTarget;
-            Input = input;
-            Output = output;
-        }
-
-        public readonly IGH_Param WireSource;
-        public readonly IGH_Param WireTarget;
-
-        /// <summary>Free input on the inserted object, or null when it has none.</summary>
-        public readonly IGH_Param Input;
-
-        /// <summary>Free output on the inserted object that feeds the wire target.</summary>
-        public readonly IGH_Param Output;
-    }
+    /// <summary>
+    /// A prepared insertion into a wire. Input is a free input on the inserted object,
+    /// or null when it has none; Output feeds the wire target.
+    /// </summary>
+    internal readonly record struct WireInsertion(
+        IGH_Param WireSource,
+        IGH_Param WireTarget,
+        IGH_Param Input,
+        IGH_Param Output);
 
     /// <summary>
     /// Document wire queries and mutations. Mutations mirror Grasshopper's own wire
@@ -138,42 +118,52 @@ namespace Blendify
             IReadOnlyList<PointF> stroke,
             float tolerance)
         {
-            var groups = GroupWiresBySource(wires);
-            var relays = new List<GH_Relay>(groups.Count);
-            if (groups.Count == 0)
+            var sources = new List<IGH_Param>();
+            var bySource = new Dictionary<IGH_Param, List<WireInfo>>(ReferenceEqualityComparer.Instance);
+            foreach (var wire in wires)
+            {
+                if (wire.Source == null)
+                    continue;
+                if (!bySource.TryGetValue(wire.Source, out var group))
+                {
+                    group = new List<WireInfo>();
+                    bySource.Add(wire.Source, group);
+                    sources.Add(wire.Source);
+                }
+                group.Add(wire);
+            }
+
+            var relays = new List<GH_Relay>(sources.Count);
+            if (sources.Count == 0)
                 return relays;
 
             var record = new GH_UndoRecord(
-                groups.Count == 1 ? "Blendify: Insert Relay" : "Blendify: Insert Relays");
+                sources.Count == 1 ? "Blendify: Insert Relay" : "Blendify: Insert Relays");
 
-            foreach (var group in groups)
+            foreach (var source in sources)
             {
+                var group = bySource[source];
                 var relay = new GH_Relay();
                 relay.CreateAttributes();
-                relay.Attributes.Pivot = MidpointOfIntersections(group.Wires, stroke, tolerance);
-                relay.WireDisplay = group.Wires[0].Target.WireDisplay;
+                relay.Attributes.Pivot = MidpointOfIntersections(group, stroke, tolerance);
+                relay.WireDisplay = group[0].Target.WireDisplay;
                 relay.ExpirePreview(false);
                 document.AddObject(relay, false, int.MaxValue);
 
                 record.AddAction(new GH_AddObjectAction(relay));
                 record.AddAction(new GH_WireAction(relay));
 
-                relay.AddSource(group.Source);
+                relay.AddSource(source);
                 relay.ResolveDisplayName();
                 relays.Add(relay);
             }
 
-            var targets = new HashSet<IGH_Param>();
-            foreach (var wire in wires)
-            {
-                if (targets.Add(wire.Target))
-                    record.AddAction(new GH_WireAction(wire.Target));
-            }
+            AddWireActions(record, wires.Select(wire => wire.Target));
 
-            for (int i = 0; i < groups.Count; i++)
+            for (int i = 0; i < sources.Count; i++)
             {
                 var relay = relays[i];
-                foreach (var wire in groups[i].Wires)
+                foreach (var wire in bySource[sources[i]])
                     wire.Target.ReplaceSource(wire.Source, relay);
             }
 
@@ -184,24 +174,21 @@ namespace Blendify
             return relays;
         }
 
-        private static List<RelayGroup> GroupWiresBySource(List<WireInfo> wires)
+        private static void AddWireActions(GH_UndoRecord record, IEnumerable<IGH_Param> targets)
         {
-            var groups = new List<RelayGroup>();
-            var bySource = new Dictionary<IGH_Param, RelayGroup>(ReferenceEqualityComparer.Instance);
-            foreach (var wire in wires)
+            var recorded = new HashSet<IGH_Param>(ReferenceEqualityComparer.Instance);
+            foreach (var target in targets)
             {
-                if (wire.Source == null)
-                    continue;
-
-                if (!bySource.TryGetValue(wire.Source, out var group))
-                {
-                    group = new RelayGroup(wire.Source);
-                    bySource.Add(wire.Source, group);
-                    groups.Add(group);
-                }
-                group.Wires.Add(wire);
+                if (target != null && recorded.Add(target))
+                    record.AddAction(new GH_WireAction(target));
             }
-            return groups;
+        }
+
+        private static void RecordWireActions(GH_Document document, string title, IEnumerable<IGH_Param> targets)
+        {
+            var record = new GH_UndoRecord(title);
+            AddWireActions(record, targets);
+            document.UndoUtil.RecordEvent(record);
         }
 
         private static PointF MidpointOfIntersections(
@@ -247,32 +234,13 @@ namespace Blendify
             return new PointF(x / points.Count, y / points.Count);
         }
 
-        private sealed class RelayGroup
-        {
-            public RelayGroup(IGH_Param source)
-            {
-                Source = source;
-                Wires = new List<WireInfo>();
-            }
-
-            public IGH_Param Source { get; }
-            public List<WireInfo> Wires { get; }
-        }
-
         /// <summary>Removes the given wires in a single undo step.</summary>
         public static void CutWires(GH_Document document, List<WireInfo> wires)
         {
             if (wires.Count == 0)
                 return;
 
-            var record = new GH_UndoRecord("Blendify: Cut Wires");
-            var recorded = new HashSet<IGH_Param>();
-            foreach (var wire in wires)
-            {
-                if (recorded.Add(wire.Target))
-                    record.AddAction(new GH_WireAction(wire.Target));
-            }
-            document.UndoUtil.RecordEvent(record);
+            RecordWireActions(document, "Blendify: Cut Wires", wires.Select(wire => wire.Target));
 
             foreach (var wire in wires)
                 wire.Target.RemoveSource(wire.Source);
@@ -297,9 +265,7 @@ namespace Blendify
             if (target == null || source == null || ReferenceEquals(target, source))
                 return false;
 
-            var record = new GH_UndoRecord("Blendify: Connect");
-            record.AddAction(new GH_WireAction(target));
-            document.UndoUtil.RecordEvent(record);
+            RecordWireActions(document, "Blendify: Connect", new[] { target });
 
             target.RemoveAllSources();
             target.AddSource(source);
@@ -411,15 +377,10 @@ namespace Blendify
                 || insertion.Output == null)
                 return;
 
-            var record = new GH_UndoRecord("Blendify: Insert Into Wire");
-            var recorded = new HashSet<IGH_Param>(ReferenceEqualityComparer.Instance);
-
-            if (insertion.Input != null && recorded.Add(insertion.Input))
-                record.AddAction(new GH_WireAction(insertion.Input));
-            if (recorded.Add(insertion.WireTarget))
-                record.AddAction(new GH_WireAction(insertion.WireTarget));
-
-            document.UndoUtil.RecordEvent(record);
+            RecordWireActions(
+                document,
+                "Blendify: Insert Into Wire",
+                new[] { insertion.Input, insertion.WireTarget });
 
             if (insertion.Input != null)
                 insertion.Input.AddSource(insertion.WireSource);
@@ -485,16 +446,13 @@ namespace Blendify
 
         private static IGH_Param FindCompatibleParam(IGH_DocumentObject obj, IGH_Param other, bool wantOutput)
         {
-            var candidates = new List<IGH_Param>();
+            IEnumerable<IGH_Param> candidates;
             if (obj is IGH_Param param)
-            {
-                if (HasGrip(param, wantOutput))
-                    candidates.Add(param);
-            }
+                candidates = HasGrip(param, wantOutput) ? new[] { param } : Array.Empty<IGH_Param>();
             else if (obj is IGH_Component component)
-            {
-                candidates.AddRange(wantOutput ? component.Params.Output : component.Params.Input);
-            }
+                candidates = wantOutput ? component.Params.Output : component.Params.Input;
+            else
+                return null;
 
             IGH_Param best = null;
             int bestScore = int.MinValue;
