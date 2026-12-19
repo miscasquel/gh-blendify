@@ -20,6 +20,28 @@ namespace Blendify.Tests
             tests.Add(("socket score null types", NullTypes));
             tests.Add(("socket compatibility predicate", Compatible));
             tests.Add(("search priority exact and core", PriorityWeight));
+            tests.Add(("socket name matching", NameMatch));
+            tests.Add(("tie-break candidate ranking", CandidateRanking));
+        }
+
+        private static void NameMatch()
+        {
+            Assert.True(SocketMatching.NameMatch("Curve", "Curve"), "exact name");
+            Assert.True(SocketMatching.NameMatch(" curve ", "CURVE"), "trimmed case-insensitive");
+            Assert.True(!SocketMatching.NameMatch("Curve", "Surface"), "different names");
+            Assert.True(!SocketMatching.NameMatch("", "Curve"), "blank left");
+            Assert.True(!SocketMatching.NameMatch("Curve", "   "), "blank right");
+            Assert.True(!SocketMatching.NameMatch(null, "Curve"), "null left");
+            Assert.True(!SocketMatching.NameMatch("Curve", null), "null right");
+        }
+
+        private static void CandidateRanking()
+        {
+            Assert.True(SocketMatching.IsBetter(4, false, 3, true), "higher score wins despite name");
+            Assert.True(SocketMatching.IsBetter(3, true, 3, false), "name match breaks equal scores");
+            Assert.True(!SocketMatching.IsBetter(3, false, 3, true), "incumbent name match is kept");
+            Assert.True(!SocketMatching.IsBetter(3, false, 3, false), "full tie keeps incumbent");
+            Assert.True(!SocketMatching.IsBetter(3, true, 3, true), "two name matches keep incumbent");
         }
 
         private static int Score(Type producer, Type consumer)

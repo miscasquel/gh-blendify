@@ -387,6 +387,7 @@ namespace Blendify
 
             IGH_Param best = null;
             int bestScore = int.MinValue;
+            bool bestNameMatch = false;
             foreach (var candidate in output ? component.Params.Output : component.Params.Input)
             {
                 if (!HasGrip(candidate, output) || !IsFree(candidate, output))
@@ -394,14 +395,19 @@ namespace Blendify
                 int score = output
                     ? CompatibilityScore(candidate, other)
                     : CompatibilityScore(other, candidate);
-                if (score > bestScore)
+                bool nameMatch = SocketMatching.NameMatch(SocketName(other), SocketName(candidate));
+                if (SocketMatching.IsBetter(score, nameMatch, bestScore, bestNameMatch))
                 {
                     bestScore = score;
+                    bestNameMatch = nameMatch;
                     best = candidate;
                 }
             }
             return best;
         }
+
+        private static string SocketName(IGH_Param param)
+            => string.IsNullOrWhiteSpace(param?.Name) ? param?.NickName : param.Name;
 
         internal static bool HasGrip(IGH_Param param, bool output)
         {
@@ -444,6 +450,7 @@ namespace Blendify
 
             IGH_Param best = null;
             int bestScore = int.MinValue;
+            bool bestNameMatch = false;
             foreach (var candidate in candidates)
             {
                 int score = wantOutput
@@ -453,9 +460,11 @@ namespace Blendify
                     continue; // Grasshopper's any-connection fallback is not a real match.
                 if (!wantOutput && candidate.Sources != null && candidate.Sources.Count > 0)
                     score -= 1; // Prefer sockets that are still free.
-                if (score > bestScore)
+                bool nameMatch = SocketMatching.NameMatch(SocketName(other), SocketName(candidate));
+                if (SocketMatching.IsBetter(score, nameMatch, bestScore, bestNameMatch))
                 {
                     bestScore = score;
+                    bestNameMatch = nameMatch;
                     best = candidate;
                 }
             }

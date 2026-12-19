@@ -28,6 +28,21 @@ namespace Blendify
         public static bool IsCompatible(Type producer, Type consumer, Type genericType)
             => Score(producer, consumer, genericType) >= 2;
 
+        /// <summary>
+        /// Whether two socket names match, ignoring case and outer whitespace.
+        /// The idea of using matching socket names to break tie-breaks between equally
+        /// </summary>
+        public static bool NameMatch(string a, string b)
+        {
+            if (string.IsNullOrWhiteSpace(a) || string.IsNullOrWhiteSpace(b))
+                return false;
+            return string.Equals(a.Trim(), b.Trim(), StringComparison.OrdinalIgnoreCase);
+        }
+
+        /// <summary>Whether a candidate outranks the incumbent: higher score, then matching name.</summary>
+        public static bool IsBetter(int score, bool nameMatch, int bestScore, bool bestNameMatch)
+            => score > bestScore || (score == bestScore && nameMatch && !bestNameMatch);
+
         private const int ExactScore = 4;
         private const double ExactBoost = 2.0;
         private const double CoreBoost = 1.5;

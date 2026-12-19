@@ -63,7 +63,8 @@ with Rhino, so there is nothing else to install.
   dragging from an input, inputs when dragging from an output. Types must match exactly or
   be assignable in the wire's direction (generic sockets and unknown types also match);
   auto-connect picks the best compatible socket and wires it automatically (exact match >
-  assignable in the wire's direction > generic). Hits are ordered with Grasshopper's match
+  assignable in the wire's direction > generic, with a socket whose name matches the
+  dragged socket breaking ties). Hits are ordered with Grasshopper's match
   weight boosted 2× for an exact socket-type match (`Surface` → `Surface` beats `Surface` →
   generic `Geometry`) and 1.5× for a core (vanilla) Grasshopper library object; clusters
   and user objects count as non-core.
@@ -74,7 +75,8 @@ with Rhino, so there is nothing else to install.
   outputs are all unconnected. A wire is eligible only when its curve intersects the
   dragged node's bounding box; the eligible wire closest to the cursor is highlighted and
   receives the insertion. If none of the node's inputs are connected, the wire's old
-  source feeds the free input most compatible with it. If any input is already wired, its
+  source feeds the free input most compatible with it (a same-named socket breaks ties).
+  If any input is already wired, its
   inputs are left untouched and only the downstream side is reconnected through the
   output most compatible with the wire target, leaving the old source unconnected; the
   cable is effectively cut upstream. Hold `Alt` on release to suppress the automatic
@@ -136,6 +138,11 @@ src/
 tests/
   Blendify.Tests/              dependency-free geometry and socket tests
 ```
+
+## Credits
+
+The socket-name tie-breaker in auto-connect and wire insertion was inspired by
+[WireSensei](https://github.com/taqialdean/WireSensei) by Taqieddin.
 
 ## License
 
