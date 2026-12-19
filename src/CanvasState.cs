@@ -20,16 +20,13 @@ namespace Blendify
     ///   Ctrl + RMB drag across wires  cut them
     ///   drag a wire from a socket     open component search and auto-connect
     ///   and release unconnected       the created component
-    ///   drop a node with free         insert it into the wire under the cursor
-    ///   outputs onto a wire
+    ///   drop a node with free         insert it into the wire its bounds intersect
+    ///   outputs onto a wire           that is closest to the cursor
     /// </summary>
     internal sealed class CanvasState
     {
         // GH_WireInteraction searches this far for the socket a wire would connect to.
         private const int WireTargetSearchRadius = 20;
-
-        // Canvas-unit radius for finding the wire under a dragged object.
-        private const float WireDropSearchRadius = 8f;
 
         // Control-pixel travel before a left press counts as a drag.
         private const int InsertDragThreshold = 4;
@@ -46,12 +43,13 @@ namespace Blendify
         // Link-drag search: the socket a wire was pulled from.
         private PendingConnect _pending;
 
-        // Left-drag insertion: the top-level object under the press and the wire the
-        // cursor is currently offering to splice it into.
+        // Left-drag insertion: the top-level object under the press and the wire its
+        // bounds currently intersect that is closest to the cursor.
         private bool _leftDown;
         private Point _leftDownControl;
         private IGH_DocumentObject _insertCandidate;
         private PointF _leftDownPivot;
+        private RectangleF _leftDownBounds;
         private bool _leftDownPivotValid;
         private WireInsertion? _insertHover;
 
@@ -229,6 +227,7 @@ namespace Blendify
             var attributes = _insertCandidate?.Attributes;
             _leftDownPivotValid = attributes != null;
             _leftDownPivot = attributes?.Pivot ?? PointF.Empty;
+            _leftDownBounds = attributes?.Bounds ?? RectangleF.Empty;
         }
 
         private WireInsertion? CaptureInsertionOnMouseUp(MouseEventArgs e)
@@ -266,10 +265,25 @@ namespace Blendify
                 || !DistanceExceeds(e.ControlLocation, _leftDownControl, InsertDragThreshold)
                 || !CandidateHasMoved(candidate)
                 || !canvas.ClientRectangle.Contains(e.ControlLocation)
-                || document.SelectedCount != 1)
+                || document.SelectedCount != 1
+                || !TryGetCandidateBounds(candidate, out var bounds))
                 return false;
 
-            return GhOps.TryFindWireInsertion(document, candidate, e.CanvasLocation, WireDropSearchRadius, out insertion);
+            return GhOps.TryFindWireInsertion(document, candidate, bounds, e.CanvasLocation, out insertion);
+        }
+
+        private bool TryGetCandidateBounds(IGH_DocumentObject candidate, out RectangleF bounds)
+        {
+            bounds = RectangleF.Empty;
+            var attributes = candidate?.Attributes;
+            if (!_leftDownPivotValid || attributes == null
+                || _leftDownBounds.Width <= 0f || _leftDownBounds.Height <= 0f)
+                return false;
+
+            var pivot = attributes.Pivot;
+            bounds = _leftDownBounds;
+            bounds.Offset(pivot.X - _leftDownPivot.X, pivot.Y - _leftDownPivot.Y);
+            return true;
         }
 
         private static bool DistanceExceeds(PointF a, PointF b, float threshold)
@@ -287,6 +301,7 @@ namespace Blendify
             _leftDown = false;
             _insertCandidate = null;
             _leftDownPivotValid = false;
+            _leftDownBounds = RectangleF.Empty;
             if (_insertHover.HasValue)
             {
                 _insertHover = null;

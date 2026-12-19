@@ -19,6 +19,9 @@ namespace Blendify.Tests
             tests.Add(("nearby intersections deduplicated", DuplicateIntersections));
             tests.Add(("nearest point on sampled wire", NearestPoint));
             tests.Add(("stroke bounds", StrokeBounds));
+            tests.Add(("wire intersects bounds", WireBoundsHit));
+            tests.Add(("wire bounds near miss", WireBoundsMiss));
+            tests.Add(("distance from point to wire", WireDistance));
         }
 
         private static void PolylineShape()
@@ -143,6 +146,45 @@ namespace Blendify.Tests
         {
             var bounds = WireGeometry.BoundsOf(new PointF[] { new PointF(5, -2), new PointF(-3, 8), new PointF(1, 4) });
             Assert.True(bounds == RectangleF.FromLTRB(-3, -2, 5, 8), $"unexpected bounds {bounds}");
+        }
+
+        private static void WireBoundsHit()
+        {
+            var source = new PointF(0, 0);
+            var target = new PointF(100, 0);
+            Assert.True(
+                WireGeometry.WireIntersectsBounds(source, target, RectangleF.FromLTRB(40, -10, 60, 10)),
+                "wire through bounds");
+            Assert.True(
+                WireGeometry.WireIntersectsBounds(source, target, RectangleF.FromLTRB(-5, -5, 5, 5)),
+                "endpoint inside bounds");
+            Assert.True(
+                WireGeometry.WireIntersectsBounds(source, target, RectangleF.FromLTRB(-10, -10, 110, 10)),
+                "wire inside bounds");
+            // Narrow box between sampled vertices: crossing segment must still register.
+            Assert.True(
+                WireGeometry.WireIntersectsBounds(source, target, RectangleF.FromLTRB(50.5f, -10, 50.6f, 10)),
+                "segment crosses bounds between samples");
+        }
+
+        private static void WireBoundsMiss()
+        {
+            var source = new PointF(0, 0);
+            var target = new PointF(100, 0);
+            Assert.True(
+                !WireGeometry.WireIntersectsBounds(source, target, RectangleF.FromLTRB(40, 5, 60, 15)),
+                "box below wire should miss");
+            Assert.True(
+                !WireGeometry.WireIntersectsBounds(source, target, RectangleF.FromLTRB(110, -10, 130, 10)),
+                "box past target should miss");
+        }
+
+        private static void WireDistance()
+        {
+            var source = new PointF(0, 0);
+            var target = new PointF(100, 0);
+            Assert.Near(10f, WireGeometry.DistanceToWire(source, target, new PointF(50, 10)), 0.001f, "perpendicular");
+            Assert.Near(10f, WireGeometry.DistanceToWire(source, target, new PointF(110, 0)), 0.001f, "past endpoint");
         }
     }
 }

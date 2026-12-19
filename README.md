@@ -10,7 +10,7 @@ Blender-style mouse controls for the Grasshopper canvas (Rhino 8 / 9, Windows an
 | **Shift + right-drag across wires** | On release, insert one Relay per distinct source output among the wires the stroke crosses. Each relay is placed at the midpoint of the stroke/wire intersections for its source and reroutes that source's swept links through itself (one undo step). A trail and wire highlights preview the relays while dragging; a plain Shift+RMB click does nothing. |
 | **Ctrl + right-drag across wires** | Cut every wire the stroke crosses (single undo step). |
 | **Drag a wire from a socket and release without connecting** | Open the component search; the created component is auto-connected to that socket when a compatible one exists. |
-| **Drag a node with free outputs onto a wire** | Insert/splice it into the wire. The wire highlights while dragging: the wire's source feeds a free node input only when none of the node's inputs are connected, and the node's output replaces the wire's target source. Otherwise the old source is left unconnected. |
+| **Drag a node with free outputs onto a wire** | Insert/splice it into a wire its bounding box intersects. Eligible wires highlight while dragging; the eligible wire closest to the cursor is highlighted and used on drop. The wire's source feeds the free node input best matching its data only when none of the node's inputs are connected, and the node's output best matching the wire's target replaces the wire's target source. Otherwise the old source is left unconnected. |
 
 With Grasshopper's Profiler widget enabled (*Display → Canvas Widgets → Profiler*),
 Blendify replaces its speech-balloon tags with compact, color-coded solve-time labels
@@ -65,11 +65,14 @@ with Rhino, so there is nothing else to install.
   connection, even when the release is over a group or another wire. Releasing outside the
   canvas or cancelling with `Esc` does not open it.
 - Wire auto-insert applies to exactly one selected top-level component or parameter whose
-  outputs are all unconnected. If none of its inputs are connected, the wire's old source
-  feeds a free input. If any input is already wired, its inputs are left untouched and only
-  the downstream side is reconnected, leaving the old source unconnected; the cable is
-  effectively cut upstream. Hold `Alt` on release to suppress the automatic connection.
-  Dragging a multi-object selection never auto-inserts.
+  outputs are all unconnected. A wire is eligible only when its curve intersects the
+  dragged node's bounding box; the eligible wire closest to the cursor is highlighted and
+  receives the insertion. If none of the node's inputs are connected, the wire's old
+  source feeds the free input most compatible with it. If any input is already wired, its
+  inputs are left untouched and only the downstream side is reconnected through the
+  output most compatible with the wire target, leaving the old source unconnected; the
+  cable is effectively cut upstream. Hold `Alt` on release to suppress the automatic
+  connection. Dragging a multi-object selection never auto-inserts.
 - In Rhino 9, `Space` during a wire drag and `Alt`+drop are handled by Grasshopper itself;
   Blendify stays out of those paths.
 - A Shift+RMB relay is created per distinct source output, so streams from different
@@ -113,8 +116,8 @@ src/
   CanvasHooks.cs               attaches a CanvasState to every GH_Canvas
   CanvasState.cs               gesture routing + search popups
   GhOps.cs                     wire queries, insertion, connect/cut with undo
-  WireGeometry.cs              pure wire curve, stroke hit and intersection geometry
-  SocketMatching.cs            socket type-compatibility ranking
+  WireGeometry.cs              pure wire curve, bounds and stroke hit geometry
+  SocketMatching.cs            directed socket type-compatibility ranking
   MmbInputFilter.cs            claims MMB before Grasshopper's canvas handler
   MmbCanvasValidator.cs        suppresses GH's MMB canvas menu as a backstop
   ProfilerOverlay.cs           compact solve-time labels over components and groups

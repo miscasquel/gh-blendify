@@ -76,6 +76,36 @@ namespace Blendify
             return best;
         }
 
+        public static bool WireIntersectsBounds(PointF source, PointF target, RectangleF bounds, float tolerance = 0f)
+        {
+            if (bounds.Width < 0f || bounds.Height < 0f)
+                return false;
+            if (tolerance > 0f)
+                bounds.Inflate(tolerance, tolerance);
+
+            var curve = WirePolyline(source, target, IntersectionSampleCount);
+            for (int i = 0; i + 1 < curve.Length; i++)
+            {
+                if (SegmentIntersectsRectangle(curve[i], curve[i + 1], bounds))
+                    return true;
+            }
+            return false;
+        }
+
+        public static float DistanceToWire(PointF source, PointF target, PointF point)
+        {
+            var curve = WirePolyline(source, target, IntersectionSampleCount);
+            float best = float.MaxValue;
+            for (int i = 0; i + 1 < curve.Length; i++)
+            {
+                var candidate = ClosestPointOnSegment(point, curve[i], curve[i + 1]);
+                float distance = Distance(point, candidate);
+                if (distance < best)
+                    best = distance;
+            }
+            return best;
+        }
+
         public static bool WireIntersectsStroke(
             PointF source, PointF target, IReadOnlyList<PointF> stroke, float tolerance)
         {
@@ -141,6 +171,40 @@ namespace Blendify
             if (nearestDistance > tolerance)
                 return false;
             AddUnique(collected, nearest);
+            return true;
+        }
+
+        private static bool SegmentIntersectsRectangle(PointF a, PointF b, RectangleF rect)
+        {
+            float t0 = 0f, t1 = 1f;
+            float dx = b.X - a.X;
+            float dy = b.Y - a.Y;
+            return Clip(-dx, a.X - rect.Left, ref t0, ref t1)
+                && Clip(dx, rect.Right - a.X, ref t0, ref t1)
+                && Clip(-dy, a.Y - rect.Top, ref t0, ref t1)
+                && Clip(dy, rect.Bottom - a.Y, ref t0, ref t1);
+        }
+
+        private static bool Clip(float p, float q, ref float t0, ref float t1)
+        {
+            if (Math.Abs(p) < 0.0001f)
+                return q >= 0f;
+
+            float r = q / p;
+            if (p < 0f)
+            {
+                if (r > t1)
+                    return false;
+                if (r > t0)
+                    t0 = r;
+            }
+            else
+            {
+                if (r < t0)
+                    return false;
+                if (r < t1)
+                    t1 = r;
+            }
             return true;
         }
 

@@ -290,43 +290,67 @@ namespace Blendify
         }
 
         /// <summary>
-        /// Prepares an insertion for the wire under a point. The old source also feeds a
-        /// free input only when none of the object's inputs are connected.
+        /// Prepares an insertion for the wire intersecting the dragged object's bounds
+        /// that is closest to the cursor. The old source also feeds a free input only
+        /// when none of the object's inputs are connected.
         /// </summary>
         public static bool TryFindWireInsertion(
             GH_Document document,
             IGH_DocumentObject obj,
-            PointF point,
-            float radius,
+            RectangleF bounds,
+            PointF cursor,
             out WireInsertion insertion)
         {
             insertion = default(WireInsertion);
             if (document == null || obj == null || !IsOutputSideUnconnected(obj))
                 return false;
 
-            IGH_Param wireSource = null;
-            IGH_Param wireTarget = null;
-            if (!document.FindWireAt(point, radius, ref wireSource, ref wireTarget))
-                return false;
-            if (wireSource == null || wireTarget == null)
+            bool inputSideFree = IsInputSideUnconnected(obj);
+            WireInsertion? best = null;
+            float bestDistance = float.MaxValue;
+
+            foreach (var wire in EnumerateWires(document))
+            {
+                var wireSource = wire.Source;
+                var wireTarget = wire.Target;
+                var sourceAttributes = wireSource?.Attributes;
+                var targetAttributes = wireTarget?.Attributes;
+                if (sourceAttributes == null || targetAttributes == null)
+                    continue;
+
+                var gripA = sourceAttributes.OutputGrip;
+                var gripB = targetAttributes.InputGrip;
+                if (!bounds.IntersectsWith(WireGeometry.WireBounds(gripA, gripB))
+                    || !WireGeometry.WireIntersectsBounds(gripA, gripB, bounds))
+                    continue;
+
+                // Never splice an object onto one of its own wires.
+                if (OwnsParam(obj, wireSource) || OwnsParam(obj, wireTarget))
+                    continue;
+
+                // Feeding the wire target from this object must not create a cycle.
+                if (obj is IGH_ActiveObject active
+                    && wireTarget.Attributes?.GetTopLevel?.DocObject is IGH_ActiveObject targetObject
+                    && active.DependsOn(targetObject))
+                    continue;
+
+                var output = FindBestParam(obj, wireTarget, true);
+                if (output == null)
+                    continue;
+
+                var input = inputSideFree ? FindBestParam(obj, wireSource, false) : null;
+                float distance = WireGeometry.DistanceToWire(gripA, gripB, cursor);
+                if (!best.HasValue || distance < bestDistance)
+                {
+                    best = new WireInsertion(wireSource, wireTarget, input, output);
+                    bestDistance = distance;
+                }
+            }
+
+            if (!best.HasValue)
                 return false;
 
-            // Never splice an object onto one of its own wires.
-            if (OwnsParam(obj, wireSource) || OwnsParam(obj, wireTarget))
-                return false;
-
-            // Feeding the wire target from this object must not create a cycle.
-            if (obj is IGH_ActiveObject active
-                && wireTarget.Attributes?.GetTopLevel?.DocObject is IGH_ActiveObject targetObject
-                && active.DependsOn(targetObject))
-                return false;
-
-            var output = FindBestParam(obj, wireTarget, true);
-            if (output == null)
-                return false;
-
-            var input = IsInputSideUnconnected(obj) ? FindBestParam(obj, wireSource, false) : null;
-            insertion = new WireInsertion(wireSource, wireTarget, input, output);
+            insertion = best.Value;
             return true;
         }
 
@@ -367,7 +391,9 @@ namespace Blendify
             {
                 if (!HasGrip(candidate, output) || !IsFree(candidate, output))
                     continue;
-                int score = CompatibilityScore(candidate, other);
+                int score = output
+                    ? CompatibilityScore(candidate, other)
+                    : CompatibilityScore(other, candidate);
                 if (score > bestScore)
                 {
                     bestScore = score;
@@ -420,7 +446,9 @@ namespace Blendify
             int bestScore = int.MinValue;
             foreach (var candidate in candidates)
             {
-                int score = CompatibilityScore(candidate, other);
+                int score = wantOutput
+                    ? CompatibilityScore(candidate, other)
+                    : CompatibilityScore(other, candidate);
                 if (!wantOutput && candidate.Sources != null && candidate.Sources.Count > 0)
                     score -= 1; // Prefer sockets that are still free.
                 if (score > bestScore)
@@ -432,8 +460,8 @@ namespace Blendify
             return best;
         }
 
-        private static int CompatibilityScore(IGH_Param candidate, IGH_Param other)
-            => SocketMatching.Score(candidate.Type, other?.Type, typeof(IGH_Goo));
+        private static int CompatibilityScore(IGH_Param producer, IGH_Param consumer)
+            => SocketMatching.Score(producer?.Type, consumer?.Type, typeof(IGH_Goo));
 
     }
 }
