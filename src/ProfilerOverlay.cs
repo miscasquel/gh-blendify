@@ -18,16 +18,13 @@ namespace Blendify
     /// Replaces Grasshopper's profiler balloons with compact solve-time labels above
     /// components and summed totals below groups. The Profiler widget remains the
     /// on/off switch; native tags are suppressed only while painting and restored afterwards.
-    /// Timings come from <see cref="IGH_ActiveObject.ProcessorTime"/>.
+    /// Timings come from <see cref="IGH_ActiveObject.ProcessorTime"/> and the compact
+    /// label colours use the thresholds configured in Blendify preferences.
     /// </summary>
     internal sealed class ProfilerOverlay
     {
         // GH clamps the profiler threshold to this value; slower than ten seconds lets a native tag through.
         private const int HiddenThreshold = 10000;
-
-        // Colour-code boundaries, in milliseconds.
-        private const double FastMilliseconds = 5.0;
-        private const double SlowMilliseconds = 50.0;
 
         // Skip labels on components that would be too narrow to read at this zoom.
         private const float MinimumComponentWidth = 24f;
@@ -89,6 +86,7 @@ namespace Blendify
 
             _installed = true;
             GH_ProfilerWidget.WidgetVisibleChanged += OnProfilerVisibilityChanged;
+            BlendifySettings.Changed += OnSettingsChanged;
         }
 
         private static void OnProfilerVisibilityChanged()
@@ -97,9 +95,16 @@ namespace Blendify
             Instances.ActiveCanvas?.Invalidate();
         }
 
+        private static void OnSettingsChanged()
+        {
+            CancelSuppression();
+            CanvasHooks.InvalidateAll();
+        }
+
         private void DrawLabels(GH_Canvas canvas)
         {
-            if (!GH_ProfilerWidget.SharedVisible)
+            var options = BlendifySettings.Current;
+            if (!options.CompactProfilerEnabled || !GH_ProfilerWidget.SharedVisible)
                 return;
 
             // Labels are a canvas-only decoration; keep thumbnails and exported images clean.
@@ -130,7 +135,7 @@ namespace Blendify
                         double groupMilliseconds = GroupMilliseconds(group);
                         DrawGroupLabel(
                             graphics, groupBounds, "Σ " + FormatMilliseconds(groupMilliseconds),
-                            SelectBrush(groupMilliseconds, darkCanvas), font, fontHeight);
+                            SelectBrush(groupMilliseconds, darkCanvas, options), font, fontHeight);
                         continue;
                     }
 
@@ -142,7 +147,7 @@ namespace Blendify
                         milliseconds = 0.0;
                     DrawLabel(
                         graphics, projected, FormatMilliseconds(milliseconds),
-                        SelectBrush(milliseconds, darkCanvas), font, fontHeight);
+                        SelectBrush(milliseconds, darkCanvas, options), font, fontHeight);
                 }
             }
             finally
@@ -215,13 +220,13 @@ namespace Blendify
                 .ToString("0", CultureInfo.InvariantCulture) + " ms";
         }
 
-        private static SolidBrush SelectBrush(double milliseconds, bool darkCanvas)
+        private static SolidBrush SelectBrush(double milliseconds, bool darkCanvas, BlendifyOptions options)
         {
-            if (milliseconds < 0.05)
+            if (milliseconds < options.ProfilerZeroMilliseconds)
                 return darkCanvas ? DarkZeroBrush : LightZeroBrush;
-            if (milliseconds < FastMilliseconds)
+            if (milliseconds < options.ProfilerFastMilliseconds)
                 return darkCanvas ? DarkFastBrush : LightFastBrush;
-            if (milliseconds < SlowMilliseconds)
+            if (milliseconds < options.ProfilerSlowMilliseconds)
                 return darkCanvas ? DarkMediumBrush : LightMediumBrush;
             return darkCanvas ? DarkSlowBrush : LightSlowBrush;
         }
@@ -241,7 +246,7 @@ namespace Blendify
 
         private static void SuppressNativeTags(GH_Canvas canvas)
         {
-            if (!GH_ProfilerWidget.SharedVisible)
+            if (!GH_ProfilerWidget.SharedVisible || !BlendifySettings.Current.CompactProfilerEnabled)
             {
                 CancelSuppression();
                 return;

@@ -24,11 +24,12 @@ namespace Blendify
     /// <summary>Document wire queries and mutations, mirroring Grasshopper's undo records.</summary>
     internal static class GhOps
     {
-        public static readonly Pen WireHighlightPen = new Pen(Color.FromArgb(255, 255, 200, 40), 3.5f)
-        {
-            StartCap = LineCap.Round,
-            EndCap = LineCap.Round,
-        };
+        public static Pen CreateWireHighlightPen(Color color)
+            => new Pen(color, 3.5f)
+            {
+                StartCap = LineCap.Round,
+                EndCap = LineCap.Round,
+            };
 
         /// <summary>Draws the given wires with a shared highlight pen.</summary>
         public static void DrawWires(Graphics graphics, IReadOnlyList<WireInfo> wires, Pen pen)
@@ -397,7 +398,8 @@ namespace Blendify
                     : CompatibilityScore(other, candidate);
                 bool aliasMatch = SocketMatching.AliasMatch(
                     SocketAliases(other), SocketAliases(candidate));
-                if (SocketMatching.IsBetter(score, aliasMatch, bestScore, bestAliasMatch))
+                if (SocketMatching.IsBetter(
+                    score, aliasMatch, bestScore, bestAliasMatch, BlendifySettings.Current.Ranking))
                 {
                     bestScore = score;
                     bestAliasMatch = aliasMatch;
@@ -473,7 +475,8 @@ namespace Blendify
                     score -= 1; // Prefer sockets that are still free.
                 bool aliasMatch = SocketMatching.AliasMatch(
                     SocketAliases(other), SocketAliases(candidate));
-                if (SocketMatching.IsBetter(score, aliasMatch, bestScore, bestAliasMatch))
+                if (SocketMatching.IsBetter(
+                    score, aliasMatch, bestScore, bestAliasMatch, BlendifySettings.Current.Ranking))
                 {
                     bestScore = score;
                     bestAliasMatch = aliasMatch;

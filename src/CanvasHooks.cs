@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 miscasquel
 
+using System;
+using System.Collections.Generic;
 using System.Runtime.CompilerServices;
 using Grasshopper.GUI.Canvas;
 
@@ -10,6 +12,8 @@ namespace Blendify
     {
         private static readonly ConditionalWeakTable<GH_Canvas, CanvasState> States =
             new ConditionalWeakTable<GH_Canvas, CanvasState>();
+        private static readonly List<WeakReference<GH_Canvas>> Canvases =
+            new List<WeakReference<GH_Canvas>>();
 
         public static void Attach(GH_Canvas canvas)
         {
@@ -21,6 +25,7 @@ namespace Blendify
             if (States.TryGetValue(canvas, out _))
                 return;
 
+            Canvases.Add(new WeakReference<GH_Canvas>(canvas));
             ProfilerOverlay.Install();
             var state = new CanvasState(canvas);
             States.Add(canvas, state);
@@ -36,6 +41,29 @@ namespace Blendify
             canvas.MouseUp += state.OnMouseUp;
             canvas.KeyDown += state.OnKeyDown;
             canvas.Document_ObjectsAdded += state.OnDocumentObjectsAdded;
+        }
+
+        public static CanvasState GetState(GH_Canvas canvas)
+        {
+            if (canvas == null)
+                return null;
+            if (States.TryGetValue(canvas, out var state))
+                return state;
+            Attach(canvas);
+            return States.TryGetValue(canvas, out state) ? state : null;
+        }
+
+        public static void InvalidateAll()
+        {
+            for (int i = Canvases.Count - 1; i >= 0; i--)
+            {
+                if (!Canvases[i].TryGetTarget(out var canvas) || canvas.IsDisposed)
+                {
+                    Canvases.RemoveAt(i);
+                    continue;
+                }
+                canvas.Invalidate();
+            }
         }
     }
 }

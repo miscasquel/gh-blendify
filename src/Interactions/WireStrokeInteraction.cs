@@ -13,19 +13,28 @@ using Grasshopper.Kernel;
 namespace Blendify
 {
     /// <summary>Shared stroke sampling, live wire highlighting and overlay painting.</summary>
-    internal abstract class WireStrokeInteraction : GH_AbstractInteraction
+    internal abstract class WireStrokeInteraction : GH_AbstractInteraction, IGestureInteraction
     {
         protected readonly GH_Document Document;
         protected readonly List<PointF> Stroke = new List<PointF>();
         protected List<WireInfo> Hits = new List<WireInfo>();
         private readonly GH_Canvas _canvas;
+        private readonly MouseButtons _button;
         private readonly Pen _trailPen;
+        private readonly Pen _highlightPen;
 
-        protected WireStrokeInteraction(GH_Canvas canvas, GH_CanvasMouseEvent e, Pen trailPen)
+        protected WireStrokeInteraction(
+            GH_Canvas canvas,
+            GH_CanvasMouseEvent e,
+            Color trailColor,
+            int trailAlpha,
+            Color highlightColor)
             : base(canvas, e, false)
         {
             _canvas = canvas;
-            _trailPen = trailPen;
+            _button = e.Button;
+            _trailPen = new Pen(Color.FromArgb(trailAlpha, trailColor.R, trailColor.G, trailColor.B), 1.6f);
+            _highlightPen = GhOps.CreateWireHighlightPen(highlightColor);
             Document = canvas.Document;
             Stroke.Add(e.CanvasLocation);
             _canvas.CanvasPostPaintObjects += DrawOverlay;
@@ -54,7 +63,7 @@ namespace Blendify
 
         public override GH_ObjectResponse RespondToMouseMove(GH_Canvas sender, GH_CanvasMouseEvent e)
         {
-            if (e.Button != MouseButtons.Right)
+            if (e.Button != _button)
                 return GH_ObjectResponse.Release;
             Append(e.CanvasLocation);
             RefreshHits();
@@ -77,6 +86,8 @@ namespace Blendify
         public override void Destroy()
         {
             _canvas.CanvasPostPaintObjects -= DrawOverlay;
+            _trailPen.Dispose();
+            _highlightPen.Dispose();
             base.Destroy();
         }
 
@@ -85,7 +96,7 @@ namespace Blendify
             var graphics = sender.Graphics;
             if (graphics == null)
                 return;
-            GhOps.DrawWires(graphics, Hits, GhOps.WireHighlightPen);
+            GhOps.DrawWires(graphics, Hits, _highlightPen);
             if (ShouldDrawTrail)
                 graphics.DrawLines(_trailPen, Stroke.ToArray());
         }

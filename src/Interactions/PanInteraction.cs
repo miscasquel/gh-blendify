@@ -9,22 +9,24 @@ using Grasshopper.GUI.Canvas.Interaction;
 
 namespace Blendify
 {
-    /// <summary>Blender-style middle-mouse pan, replacing GH's MMB radial menu.</summary>
-    internal sealed class MmbPanInteraction : GH_AbstractInteraction
+    /// <summary>Blender-style drag pan bound to the configured mouse chord.</summary>
+    internal sealed class PanInteraction : GH_AbstractInteraction, IGestureInteraction
     {
         private readonly Point _start;
         private readonly Point _origin;
+        private readonly MouseButtons _button;
 
-        public MmbPanInteraction(GH_Canvas canvas, GH_CanvasMouseEvent e)
+        public PanInteraction(GH_Canvas canvas, GH_CanvasMouseEvent e)
             : base(canvas, e, false)
         {
             _start = e.ControlLocation;
             _origin = canvas.Viewport.Target;
+            _button = e.Button;
         }
 
         public override GH_ObjectResponse RespondToMouseMove(GH_Canvas sender, GH_CanvasMouseEvent e)
         {
-            if (e.Button != MouseButtons.Middle)
+            if (e.Button != _button)
                 return GH_ObjectResponse.Release;
             var viewport = sender.Viewport;
             viewport.Tx = _origin.X + (e.ControlX - _start.X);

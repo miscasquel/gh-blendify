@@ -19,7 +19,8 @@ namespace Blendify.Tests
             tests.Add(("socket score directed assignable and fallback", AssignableAndFallback));
             tests.Add(("socket score null types", NullTypes));
             tests.Add(("socket compatibility predicate", Compatible));
-            tests.Add(("search priority exact, alias and core", PriorityWeight));
+            tests.Add(("search priority exact, alias and core", PriorityWeightDefault));
+            tests.Add(("configurable socket ranking weights", ConfigurableWeights));
             tests.Add(("socket alias matching", AliasMatch));
             tests.Add(("weighted candidate ranking", CandidateRanking));
         }
@@ -51,18 +52,27 @@ namespace Blendify.Tests
                 "null other alias list");
         }
 
+        private static bool IsBetter(int score, bool alias, int bestScore, bool bestAlias)
+            => SocketMatching.IsBetter(score, alias, bestScore, bestAlias, SocketRankingWeights.Default);
+
+        private static double PriorityWeight(double weight, int score, bool core, bool alias)
+            => SocketMatching.PriorityWeight(weight, score, core, alias, SocketRankingWeights.Default);
+
+        private static double MaximumPriorityWeight(double weight)
+            => SocketMatching.MaximumPriorityWeight(weight, SocketRankingWeights.Default);
+
         private static void CandidateRanking()
         {
-            Assert.True(SocketMatching.IsBetter(4, false, 3, true), "exact type beats alias boost");
-            Assert.True(SocketMatching.IsBetter(3, true, 2, false), "alias raises a weaker match");
-            Assert.True(SocketMatching.IsBetter(3, true, 3, false), "alias breaks equal scores");
-            Assert.True(SocketMatching.IsBetter(2, false, 1, true), "compatible beats incompatible alias");
-            Assert.True(!SocketMatching.IsBetter(1, true, 2, false), "incompatible alias loses to compatible");
-            Assert.True(!SocketMatching.IsBetter(3, false, 3, true), "incumbent alias is kept");
-            Assert.True(SocketMatching.IsBetter(3, true, 2, true), "equal alias weights compare score");
-            Assert.True(!SocketMatching.IsBetter(2, true, 3, true), "lower score loses equal alias weight");
-            Assert.True(!SocketMatching.IsBetter(3, false, 3, false), "full tie keeps incumbent");
-            Assert.True(!SocketMatching.IsBetter(3, true, 3, true), "two alias matches keep incumbent");
+            Assert.True(IsBetter(4, false, 3, true), "exact type beats alias boost");
+            Assert.True(IsBetter(3, true, 2, false), "alias raises a weaker match");
+            Assert.True(IsBetter(3, true, 3, false), "alias breaks equal scores");
+            Assert.True(IsBetter(2, false, 1, true), "compatible beats incompatible alias");
+            Assert.True(!IsBetter(1, true, 2, false), "incompatible alias loses to compatible");
+            Assert.True(!IsBetter(3, false, 3, true), "incumbent alias is kept");
+            Assert.True(IsBetter(3, true, 2, true), "equal alias weights compare score");
+            Assert.True(!IsBetter(2, true, 3, true), "lower score loses equal alias weight");
+            Assert.True(!IsBetter(3, false, 3, false), "full tie keeps incumbent");
+            Assert.True(!IsBetter(3, true, 3, true), "two alias matches keep incumbent");
         }
 
         private static int Score(Type producer, Type consumer)
@@ -83,47 +93,85 @@ namespace Blendify.Tests
             Assert.True(!Compatible(typeof(Base), typeof(Other)), "unrelated");
         }
 
-        private static void PriorityWeight()
+        private static void PriorityWeightDefault()
         {
             Assert.True(
-                SocketMatching.PriorityWeight(100, 4, false, false)
-                    > SocketMatching.PriorityWeight(100, 3, false, false),
+                PriorityWeight(100, 4, false, false)
+                    > PriorityWeight(100, 3, false, false),
                 "exact outranks compatible");
             Assert.True(
-                SocketMatching.PriorityWeight(100, 3, true, false)
-                    > SocketMatching.PriorityWeight(100, 3, false, false),
+                PriorityWeight(100, 3, true, false)
+                    > PriorityWeight(100, 3, false, false),
                 "core outranks third-party");
             Assert.True(
-                SocketMatching.PriorityWeight(100, 4, true, false)
-                    > SocketMatching.PriorityWeight(100, 3, true, false),
+                PriorityWeight(100, 4, true, false)
+                    > PriorityWeight(100, 3, true, false),
                 "exact outranks compatible within core");
             Assert.True(
-                SocketMatching.PriorityWeight(100, 4, true, false)
-                    > SocketMatching.PriorityWeight(100, 4, false, false),
+                PriorityWeight(100, 4, true, false)
+                    > PriorityWeight(100, 4, false, false),
                 "core breaks exact ties");
             Assert.True(
-                SocketMatching.PriorityWeight(100, 3, false, true)
-                    > SocketMatching.PriorityWeight(100, 3, false, false),
+                PriorityWeight(100, 3, false, true)
+                    > PriorityWeight(100, 3, false, false),
                 "alias raises compatible priority");
             Assert.True(
-                SocketMatching.PriorityWeight(100, 3, false, true)
-                    < SocketMatching.PriorityWeight(100, 4, false, false),
+                PriorityWeight(100, 3, false, true)
+                    < PriorityWeight(100, 4, false, false),
                 "alias does not overpower exact type");
             Assert.True(
-                SocketMatching.PriorityWeight(100, 4, false, true)
-                    > SocketMatching.PriorityWeight(100, 4, false, false),
+                PriorityWeight(100, 4, false, true)
+                    > PriorityWeight(100, 4, false, false),
                 "alias raises exact priority");
             Assert.True(
-                SocketMatching.PriorityWeight(100, 1, false, true)
-                    < SocketMatching.PriorityWeight(100, 2, false, false),
+                PriorityWeight(100, 1, false, true)
+                    < PriorityWeight(100, 2, false, false),
                 "alias does not lift incompatible fallback over compatible socket");
             Assert.True(
-                SocketMatching.PriorityWeight(0, 4, true, true) == 0,
+                PriorityWeight(0, 4, true, true) == 0,
                 "zero weight stays zero");
             Assert.True(
-                SocketMatching.MaximumPriorityWeight(100)
-                    >= SocketMatching.PriorityWeight(100, 4, true, true),
+                MaximumPriorityWeight(100)
+                    >= PriorityWeight(100, 4, true, true),
                 "maximum priority covers exact alias core matches");
+        }
+
+        private static void ConfigurableWeights()
+        {
+            var favorCompatible = new SocketRankingWeights(1.0, 2.0, 0.5, 1.5, 1.5);
+            Assert.True(
+                SocketMatching.IsBetter(3, false, 4, false, favorCompatible),
+                "custom weights let compatible outrank exact");
+            Assert.True(
+                !SocketMatching.IsBetter(3, false, 4, false, SocketRankingWeights.Default),
+                "default weights keep exact above compatible");
+            Assert.True(
+                SocketMatching.PriorityWeight(100, 3, false, false, favorCompatible)
+                    > SocketMatching.PriorityWeight(100, 4, false, false, favorCompatible),
+                "priority follows custom socket weights");
+            Assert.True(
+                SocketMatching.PriorityWeight(100, 4, true, false, new SocketRankingWeights(2, 1, 0.5, 1.5, 3))
+                    > SocketMatching.PriorityWeight(100, 4, false, false, new SocketRankingWeights(2, 1, 0.5, 1.5, 3)),
+                "custom core boost applies");
+            Assert.True(
+                SocketMatching.PriorityWeight(100, 4, false, true, new SocketRankingWeights(2, 1, 0.5, 4, 1.5))
+                    > SocketMatching.PriorityWeight(100, 4, false, false, new SocketRankingWeights(2, 1, 0.5, 1, 1.5)),
+                "custom alias boost applies");
+            Assert.True(
+                SocketMatching.SocketWeight(4, true, new SocketRankingWeights(2, 1, 0.5, 0.5, 1.5))
+                    < SocketMatching.SocketWeight(4, false, new SocketRankingWeights(2, 1, 0.5, 0.5, 1.5)),
+                "sub-one alias boost penalises alias");
+
+            var weights = new SocketRankingWeights(3, 1.2, 0.4, 2, 4);
+            Assert.True(
+                SocketMatching.MaximumPriorityWeight(100, weights)
+                    >= SocketMatching.PriorityWeight(100, 4, true, true, weights),
+                "maximum priority covers custom weights");
+            var subOne = new SocketRankingWeights(1, 1, 1, 0.5, 0.5);
+            Assert.True(
+                SocketMatching.MaximumPriorityWeight(100, subOne)
+                    >= SocketMatching.PriorityWeight(100, 4, true, true, subOne),
+                "maximum priority covers sub-one boosts");
         }
 
         private static void ExactAndGeneric()

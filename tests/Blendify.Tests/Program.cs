@@ -13,6 +13,7 @@ namespace Blendify.Tests
             var tests = new List<(string Name, Action Run)>();
             GeometryTests.Register(tests);
             SocketTests.Register(tests);
+            OptionsTests.Register(tests);
 
             int failed = 0;
             foreach (var test in tests)

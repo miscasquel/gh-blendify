@@ -9,9 +9,10 @@ using Grasshopper.GUI.Canvas;
 namespace Blendify
 {
     /// <summary>
-    /// Claims MMB before Grasshopper's canvas handler sees it. GH builds its radial menu
-    /// on MMB down and repaints immediately, so swallowing the message here avoids a
-    /// one-frame flash while starting our pan instead.
+    /// Claims MMB chords before Grasshopper's canvas handler sees them. GH builds its
+    /// radial menu on MMB down and repaints immediately, so swallowing the message here
+    /// avoids a one-frame flash while starting the bound Blendify gesture instead.
+    /// Unbound MMB chords pass through to Grasshopper unchanged.
     /// </summary>
     internal sealed class MmbInputFilter : IMessageFilter
     {
@@ -39,6 +40,14 @@ namespace Blendify
             if (canvas == null || canvas.IsDisposed || canvas.Document == null || !canvas.ModifiersEnabled)
                 return false;
 
+            var modifiers = InputMapping.ToModifiers(Control.ModifierKeys);
+            if (!BlendifySettings.Current.TryMatchChord(GestureButton.Middle, modifiers, out var action))
+                return false;
+
+            var state = CanvasHooks.GetState(canvas);
+            if (state == null)
+                return false;
+
             long lParam = m.LParam.ToInt64();
             int x = (short)(lParam & 0xFFFF);
             int y = (short)((lParam >> 16) & 0xFFFF);
@@ -47,8 +56,7 @@ namespace Blendify
 
             canvas.Select();
             canvas.Capture = true;
-            canvas.ActiveInteraction = new MmbPanInteraction(canvas, mouseEvent);
-            return true;
+            return state.BeginGesture(action, mouseEvent);
         }
 
         private static GH_Canvas FindCanvas(IntPtr handle)

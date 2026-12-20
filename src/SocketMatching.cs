@@ -5,6 +5,36 @@ using System;
 
 namespace Blendify
 {
+    /// <summary>Multipliers controlling socket compatibility, alias and library ranking.</summary>
+    internal readonly record struct SocketRankingWeights(
+        double ExactBoost,
+        double CompatibleWeight,
+        double FallbackWeight,
+        double AliasBoost,
+        double CoreBoost)
+    {
+        public static SocketRankingWeights Default { get; } =
+            new SocketRankingWeights(2.0, 1.0, 0.5, 1.5, 1.5);
+
+        public SocketRankingWeights Normalize()
+        {
+            var defaults = Default;
+            return new SocketRankingWeights(
+                Sanitize(ExactBoost, defaults.ExactBoost),
+                Sanitize(CompatibleWeight, defaults.CompatibleWeight),
+                Sanitize(FallbackWeight, defaults.FallbackWeight),
+                Sanitize(AliasBoost, defaults.AliasBoost),
+                Sanitize(CoreBoost, defaults.CoreBoost));
+        }
+
+        private static double Sanitize(double value, double fallback)
+        {
+            if (double.IsNaN(value) || double.IsInfinity(value) || value < 0.0)
+                return fallback;
+            return Math.Min(value, 100.0);
+        }
+    }
+
     /// <summary>Directed type-compatibility ranking for auto-connecting sockets.</summary>
     internal static class SocketMatching
     {
@@ -56,56 +86,67 @@ namespace Blendify
         }
 
         private const int ExactScore = 4;
-        private const double ExactBoost = 2.0;
-        private const double AliasBoost = 1.5;
-        private const double CoreBoost = 1.5;
 
         /// <summary>
-        /// Weight of a socket match: exact types outrank compatible ones, incompatible
-        /// fallbacks stay below both, and an alias match adds a strong boost without
-        /// outranking an exact type or lifting an incompatible fallback over a compatible one.
+        /// Weight of a socket match: the configured multiplier for exact, compatible or
+        /// fallback types, further multiplied when a socket alias matches.
         /// </summary>
-        public static double SocketWeight(int compatibilityScore, bool aliasMatch)
+        public static double SocketWeight(
+            int compatibilityScore,
+            bool aliasMatch,
+            SocketRankingWeights weights)
         {
             double weight = compatibilityScore == ExactScore
-                ? ExactBoost
-                : compatibilityScore >= 2 ? 1.0 : 0.5;
+                ? weights.ExactBoost
+                : compatibilityScore >= 2 ? weights.CompatibleWeight : weights.FallbackWeight;
             if (aliasMatch)
-                weight *= AliasBoost;
+                weight *= weights.AliasBoost;
             return weight;
         }
 
         /// <summary>
         /// Whether a candidate outranks the incumbent by socket weight, then compatibility.
         /// </summary>
-        public static bool IsBetter(int score, bool aliasMatch, int bestScore, bool bestAliasMatch)
+        public static bool IsBetter(
+            int score,
+            bool aliasMatch,
+            int bestScore,
+            bool bestAliasMatch,
+            SocketRankingWeights weights)
         {
-            double weight = SocketWeight(score, aliasMatch);
-            double bestWeight = SocketWeight(bestScore, bestAliasMatch);
+            double weight = SocketWeight(score, aliasMatch, weights);
+            double bestWeight = SocketWeight(bestScore, bestAliasMatch, weights);
             if (weight != bestWeight)
                 return weight > bestWeight;
             return score > bestScore;
         }
 
         /// <summary>
-        /// Priority weight for a search hit: exact socket types outrank merely compatible
-        /// ones, a socket alias match adds a strong boost, and core Grasshopper libraries
-        /// outrank third-party, user or cluster objects.
+        /// Priority weight for a search hit: Grasshopper's raw match weight multiplied by
+        /// the socket weights and the core-library weight.
         /// </summary>
         public static double PriorityWeight(
             double matchWeight,
             int compatibilityScore,
             bool isCoreLibrary,
-            bool aliasMatch)
+            bool aliasMatch,
+            SocketRankingWeights weights)
         {
-            double weight = matchWeight * SocketWeight(compatibilityScore, aliasMatch);
+            double weight = matchWeight * SocketWeight(compatibilityScore, aliasMatch, weights);
             if (isCoreLibrary)
-                weight *= CoreBoost;
+                weight *= weights.CoreBoost;
             return weight;
         }
 
-        /// <summary>Upper bound on <see cref="PriorityWeight"/> for a raw match weight.</summary>
-        public static double MaximumPriorityWeight(double matchWeight)
-            => matchWeight * ExactBoost * AliasBoost * CoreBoost;
+        /// <summary>Upper bound on <see cref="PriorityWeight"/> for the given weights.</summary>
+        public static double MaximumPriorityWeight(double matchWeight, SocketRankingWeights weights)
+        {
+            double baseMaximum = Math.Max(
+                0.0,
+                Math.Max(weights.ExactBoost, Math.Max(weights.CompatibleWeight, weights.FallbackWeight)));
+            double aliasMaximum = Math.Max(1.0, weights.AliasBoost);
+            double coreMaximum = Math.Max(1.0, weights.CoreBoost);
+            return matchWeight * baseMaximum * aliasMaximum * coreMaximum;
+        }
     }
 }

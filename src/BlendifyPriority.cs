@@ -11,6 +11,7 @@ namespace Blendify
     {
         public override GH_LoadingInstruction PriorityLoad()
         {
+            BlendifySettings.Load();
             Instances.CanvasCreated += CanvasHooks.Attach;
             // The editor may already exist when the plugin is (re)loaded.
             CanvasHooks.Attach(Instances.ActiveCanvas);

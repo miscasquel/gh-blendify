@@ -1,18 +1,21 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 miscasquel
 
-using System.Drawing;
 using Grasshopper.GUI;
 using Grasshopper.GUI.Canvas;
 
 namespace Blendify
 {
-    /// <summary>Ctrl+RMB sweep or click: cut crossed wires in one undo step.</summary>
+    /// <summary>Wire-cut sweep or click: cut crossed wires in one undo step.</summary>
     internal sealed class WireCutInteraction : WireStrokeInteraction
     {
-        private static readonly Pen StrokePen = new Pen(Color.FromArgb(235, 255, 70, 70), 1.6f);
-
-        public WireCutInteraction(GH_Canvas canvas, GH_CanvasMouseEvent e) : base(canvas, e, StrokePen)
+        public WireCutInteraction(GH_Canvas canvas, GH_CanvasMouseEvent e)
+            : base(
+                canvas,
+                e,
+                BlendifySettings.Current.CutStrokeColor,
+                235,
+                BlendifySettings.Current.CutHighlightColor)
         {
             RefreshHits();
         }

@@ -299,7 +299,8 @@ namespace Blendify
             {
                 double weight = weights != null && i < weights.Length ? weights[i] : 0.0;
                 if (worstIndex >= 0
-                    && SocketMatching.MaximumPriorityWeight(weight) < ranked[worstIndex].Priority)
+                    && SocketMatching.MaximumPriorityWeight(weight, BlendifySettings.Current.Ranking)
+                        < ranked[worstIndex].Priority)
                     break; // Results are ordered by raw weight; later ones cannot enter the top.
 
                 var proxy = results[i];
@@ -369,7 +370,8 @@ namespace Blendify
                 match.Compatibility,
                 core,
                 weight,
-                SocketMatching.PriorityWeight(weight, match.Compatibility, core, match.AliasMatch),
+                SocketMatching.PriorityWeight(
+                    weight, match.Compatibility, core, match.AliasMatch, BlendifySettings.Current.Ranking),
                 proxy.Desc?.Name ?? string.Empty);
         }
 
@@ -392,7 +394,8 @@ namespace Blendify
                 match.Compatibility,
                 false,
                 weight,
-                SocketMatching.PriorityWeight(weight, match.Compatibility, false, match.AliasMatch),
+                SocketMatching.PriorityWeight(
+                    weight, match.Compatibility, false, match.AliasMatch, BlendifySettings.Current.Ranking),
                 cluster.NickName ?? string.Empty);
         }
 
@@ -412,7 +415,8 @@ namespace Blendify
                     compatibility,
                     aliasMatch,
                     bestCompatibility,
-                    bestAliasMatch))
+                    bestAliasMatch,
+                    BlendifySettings.Current.Ranking))
                 {
                     bestCompatibility = compatibility;
                     bestAliasMatch = aliasMatch;

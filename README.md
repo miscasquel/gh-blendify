@@ -20,6 +20,28 @@ not labelled.
 Everything else stays stock Grasshopper: right-click menus, wheel zoom, left-drag
 selection, double-click search, `Ctrl+Z` undo (all Blendify edits are undoable).
 
+Blendify also adds a **Blendify** category to Grasshopper's Settings window (*File →
+Preferences…*). It lets you rebind the mouse gestures, change the modifier held to
+suppress auto-connect, toggle the automatic behaviours, recolour the relay/cut/insertion
+highlights and trails, tune the compact profiler thresholds and adjust the socket/search
+ranking weights. Changes apply immediately and are stored in Grasshopper's settings folder
+(`Blendify.xml`). The defaults are the gestures and values described below.
+
+- **Behaviour**: auto-insert, unconnected wire-drop search, auto-connect of the component
+  created by that search, and compact profiler labels can each be switched off.
+- **Keymap**: rebind pan, relay and cut to any middle- or right-mouse chord with exact
+  modifiers; clear a binding to return that chord to Grasshopper. Left mouse and
+  unmodified right mouse stay reserved for selection, wire dragging, insertion and the
+  context menu. The suppress-auto-connect modifier (default `Alt`) is configurable from
+  the `Ctrl`/`Shift`/`Alt` checkboxes.
+- **Colours**: separate colours for the relay sweep trail, relay wire highlight, cut sweep
+  trail, cut wire highlight and node-insertion wire highlight.
+- **Profiler**: neutral, fast and slow thresholds (in ms) for the compact labels; defaults
+  are `0.05`, `5` and `50`.
+- **Search ranking**: multipliers for exact types, compatible types, incompatible fallback
+  types, socket alias matches and core Grasshopper libraries; defaults are `2.0`, `1.0`,
+  `0.5`, `1.5` and `1.5`.
+
 ## Status
 
 - All gestures listed above are implemented and were exercised by hand in Rhino 8; the
@@ -67,10 +89,13 @@ with Rhino, so there is nothing else to install.
   be assignable in the wire's direction (generic sockets and unknown types also match);
   exact types outrank compatible ones, socket aliases (matching parameter name or
   nickname, case-insensitive) add a 1.5× boost without outranking an exact type, and core
-  Grasshopper libraries add another 1.5×. Auto-connect picks the highest-weighted
-  compatible socket and wires it automatically. Hits are ordered with Grasshopper's match
+  Grasshopper libraries add another 1.5× by default. Auto-connect picks the
+  highest-weighted compatible socket and wires it automatically. Hits are ordered with
+  Grasshopper's match
   weight boosted by the same socket-type, alias and core-library weights; clusters and
-  user objects count as non-core.
+  user objects count as non-core. The type, alias and core-library multipliers are
+  configurable in the Blendify settings and are also used when picking sockets for
+  insertion and auto-connect.
 - The link-search popup opens whenever a wire drag ends without Grasshopper making a
   connection, even when the release is over a group or another wire. Releasing outside the
   canvas or cancelling with `Esc` does not open it.
@@ -82,7 +107,12 @@ with Rhino, so there is nothing else to install.
   inputs are left untouched and only the downstream side is reconnected through the
   output most compatible with the wire target, leaving the old source unconnected; the
   cable is effectively cut upstream. Hold `Alt` on release to suppress the automatic
-  connection. Dragging a multi-object selection never auto-inserts.
+  connection (the suppress modifier is configurable in the keymap). Dragging a
+  multi-object selection never auto-inserts.
+- Keymap bindings match modifiers exactly and are applied live: for example
+  `Ctrl+Shift+RMB` is its own unbound chord unless assigned, and clearing the pan binding
+  returns plain MMB to Grasshopper's radial menu. The relay and cut defaults remain
+  `Shift+RMB` and `Ctrl+RMB`.
 - In Rhino 9, `Space` during a wire drag and `Alt`+drop are handled by Grasshopper itself;
   Blendify stays out of those paths.
 - A Shift+RMB relay is created per distinct source output, so streams from different
@@ -91,11 +121,12 @@ with Rhino, so there is nothing else to install.
 - Shift+RMB only inserts relays while dragging; a click with no movement does nothing.
 - With the Profiler widget visible, Blendify replaces its balloons with a tiny `ms` label
   above each component: neutral gray below `0.05 ms`, green below `5 ms`, amber below
-  `50 ms` and red from `50 ms` up. Sliders, panels and other parameters are not labelled.
-  Groups show a `Σ` label with the sum of the solve times of the components inside them,
-  including nested groups. Native profiler tags are suppressed while Blendify is loaded,
-  and the Profiler widget itself remains the on/off switch. Labels are skipped in canvas
-  thumbnails and image exports.
+  `50 ms` and red from `50 ms` up (thresholds configurable in the Blendify settings).
+  Sliders, panels and other parameters are not labelled. Groups show a `Σ` label with the
+  sum of the solve times of the components inside them, including nested groups. Native
+  profiler tags are suppressed while the compact labels are enabled, and the Profiler
+  widget itself remains the on/off switch. Labels are skipped in canvas thumbnails and
+  image exports.
 
 ## Build
 
@@ -132,13 +163,21 @@ src/
   MmbInputFilter.cs            claims MMB before Grasshopper's canvas handler
   MmbCanvasValidator.cs        suppresses GH's MMB canvas menu as a backstop
   ProfilerOverlay.cs           compact solve-time labels over components and groups
+  Settings/
+    BlendifyOptions.cs         pure preference model, mouse chords, keymap and defaults
+    BlendifySettings.cs        settings persistence and WinForms input mapping
+    SettingsCategory.cs        native Grasshopper Settings category and frontends
+    SettingsUi.cs              shared settings control layout/live-update plumbing
+    KeymapSettingsControl.cs   gesture bindings and suppress-auto-connect modifier
+    OptionsSettingsControls.cs behaviour, colour, profiler and search-ranking panels
   Interactions/
-    MmbPanInteraction.cs       Blender-style middle-mouse pan
+    IGestureInteraction.cs     shared marker for keymap-started interactions
+    PanInteraction.cs          configurable mouse-chord pan
     WireStrokeInteraction.cs   shared wire-sweep stroke/highlight lifecycle
-    RelayInteraction.cs        Shift+RMB reroute insertion
-    WireCutInteraction.cs      Ctrl+RMB wire cutting
+    RelayInteraction.cs        configurable reroute insertion sweep
+    WireCutInteraction.cs      configurable wire cutting sweep
 tests/
-  Blendify.Tests/              dependency-free geometry and socket tests
+  Blendify.Tests/              dependency-free geometry, socket and options tests
 ```
 
 ## Credits

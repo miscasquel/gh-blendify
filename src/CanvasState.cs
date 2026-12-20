@@ -12,12 +12,13 @@ using Grasshopper.Kernel;
 namespace Blendify
 {
     /// <summary>
-    /// Per-canvas gesture router. Implements the Blender-style input scheme:
+    /// Per-canvas gesture router. Implements the Blender-style input scheme, with
+    /// mouse chords, modifiers and behaviour switches supplied by BlendifySettings:
     ///
-    ///   MMB drag                      pan
+    ///   MMB drag                      pan (default; rebindable)
     ///   Shift + RMB sweep across      merge swept wires into one
-    ///   wires                         Relay (reroute hub)
-    ///   Ctrl + RMB drag across wires  cut them
+    ///   wires                         Relay (reroute hub, default; rebindable)
+    ///   Ctrl + RMB drag across wires  cut them (default; rebindable)
     ///   drag a wire from a socket     open component search and auto-connect
     ///   and release unconnected       the created component
     ///   drop a node with free         insert it into the wire its bounds intersect
@@ -80,30 +81,50 @@ namespace Blendify
                     return;
 
                 case MouseButtons.Middle:
-                    // Blender: MMB drag pans. Normally MmbInputFilter claims the button
-                    // before GH sees it; this is the fallback if the filter is unavailable.
-                    if (canvas.ActiveInteraction is MmbPanInteraction)
-                        return;
-                    canvas.ActiveInteraction = new MmbPanInteraction(canvas, mouseEvent);
-                    return;
-
                 case MouseButtons.Right:
                 {
-                    var modifiers = Control.ModifierKeys;
-                    if ((modifiers & Keys.Shift) != Keys.None)
-                    {
-                        // Blender: Shift+RMB sweep across a wire inserts a Reroute (Relay).
-                        canvas.ActiveInteraction = new RelayInteraction(canvas, mouseEvent);
+                    var button = InputMapping.ToGestureButton(e.Button);
+                    var modifiers = InputMapping.ToModifiers(Control.ModifierKeys);
+                    if (!BlendifySettings.Current.TryMatchChord(button, modifiers, out var action))
+                        return; // Unclaimed chord: stock Grasshopper handling.
+
+                    // MmbInputFilter normally claims MMB before GH sees it; this is the
+                    // fallback if the filter is unavailable or another path reaches here.
+                    if (canvas.ActiveInteraction is IGestureInteraction)
                         return;
-                    }
-                    if ((modifiers & Keys.Control) != Keys.None)
-                    {
-                        // Blender: Ctrl+RMB drag cuts wires.
-                        canvas.ActiveInteraction = new WireCutInteraction(canvas, mouseEvent);
-                        return;
-                    }
-                    return; // Plain RMB: Grasshopper context menu.
+                    StartInteraction(action, mouseEvent);
+                    return;
                 }
+            }
+        }
+
+        /// <summary>
+        /// Starts the interaction bound to <paramref name="action"/>. Called by MmbInputFilter
+        /// for chords claimed before Grasshopper's canvas handler runs.
+        /// </summary>
+        internal bool BeginGesture(GestureAction action, GH_CanvasMouseEvent mouseEvent)
+        {
+            _pending = null;
+            ResetWireDrag();
+            ResetWireInsert();
+            return StartInteraction(action, mouseEvent);
+        }
+
+        private bool StartInteraction(GestureAction action, GH_CanvasMouseEvent mouseEvent)
+        {
+            switch (action)
+            {
+                case GestureAction.PanCanvas:
+                    _canvas.ActiveInteraction = new PanInteraction(_canvas, mouseEvent);
+                    return true;
+                case GestureAction.InsertRelay:
+                    _canvas.ActiveInteraction = new RelayInteraction(_canvas, mouseEvent);
+                    return true;
+                case GestureAction.CutWires:
+                    _canvas.ActiveInteraction = new WireCutInteraction(_canvas, mouseEvent);
+                    return true;
+                default:
+                    return false;
             }
         }
 
@@ -147,7 +168,8 @@ namespace Blendify
             var insertion = e.Button == MouseButtons.Left ? CaptureInsertionOnMouseUp(e) : (WireInsertion?)null;
             var source = _wireDragSource;
             var fromInput = _wireDragFromInput;
-            var openSearch = _wireDragArmed && !_wireDragHasTarget;
+            var openSearch = _wireDragArmed && !_wireDragHasTarget
+                && BlendifySettings.Current.OpenSearchOnWireDropEnabled;
 
             ResetWireDrag();
 
@@ -214,13 +236,16 @@ namespace Blendify
                 if (added == null)
                     return;
                 _pending = null;
-                GhOps.ConnectToNewObject(sender, added, pending.Param, pending.FromInput);
+                if (BlendifySettings.Current.AutoConnectCreatedComponent)
+                    GhOps.ConnectToNewObject(sender, added, pending.Param, pending.FromInput);
                 return;
             }
         }
 
         private void BeginInsertTracking(GH_CanvasMouseEvent e)
         {
+            if (!BlendifySettings.Current.AutoInsertEnabled)
+                return;
             _leftDown = true;
             _leftDownControl = e.ControlLocation;
             _insertCandidate = FindTopLevelObjectAt(_canvas.Document, e.CanvasLocation);
@@ -260,8 +285,10 @@ namespace Blendify
             var canvas = _canvas;
             var document = canvas.Document;
             var candidate = _insertCandidate;
-            if (!_leftDown || candidate == null || document == null
-                || (Control.ModifierKeys & Keys.Alt) != Keys.None
+            var options = BlendifySettings.Current;
+            if (!options.AutoInsertEnabled
+                || !_leftDown || candidate == null || document == null
+                || options.IsInsertConnectSuppressed(InputMapping.ToModifiers(Control.ModifierKeys))
                 || !DistanceExceeds(e.ControlLocation, _leftDownControl, InsertDragThreshold)
                 || !CandidateHasMoved(candidate)
                 || !canvas.ClientRectangle.Contains(e.ControlLocation)
@@ -358,9 +385,12 @@ namespace Blendify
             if (sourceAttributes == null || targetAttributes == null)
                 return;
 
-            graphics.DrawLines(
-                GhOps.WireHighlightPen,
-                WireGeometry.WirePolyline(sourceAttributes.OutputGrip, targetAttributes.InputGrip));
+            using (var pen = GhOps.CreateWireHighlightPen(BlendifySettings.Current.InsertHighlightColor))
+            {
+                graphics.DrawLines(
+                    pen,
+                    WireGeometry.WirePolyline(sourceAttributes.OutputGrip, targetAttributes.InputGrip));
+            }
         }
 
         /// <summary>

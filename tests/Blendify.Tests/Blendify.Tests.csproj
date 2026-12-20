@@ -13,8 +13,10 @@
     <Compile Include="Program.cs" />
     <Compile Include="GeometryTests.cs" />
     <Compile Include="SocketTests.cs" />
+    <Compile Include="OptionsTests.cs" />
     <Compile Include="../../src/WireGeometry.cs" Link="WireGeometry.cs" />
     <Compile Include="../../src/SocketMatching.cs" Link="SocketMatching.cs" />
+    <Compile Include="../../src/Settings/BlendifyOptions.cs" Link="BlendifyOptions.cs" />
   </ItemGroup>
 
 </Project>
