@@ -25,7 +25,8 @@ Preferences…*). It lets you rebind the mouse gestures, change the modifier hel
 suppress auto-connect, toggle the automatic behaviours, recolour the relay/cut/insertion
 highlights and trails, tune the compact profiler thresholds and adjust the socket/search
 ranking weights. Changes apply immediately and are stored in Grasshopper's settings folder
-(`Blendify.xml`). The defaults are the gestures and values described below.
+(`Blendify.preferences.xml`; settings from the older `Blendify.xml` are migrated on first load).
+The defaults are the gestures and values described below.
 
 - **Behaviour**: auto-insert, unconnected wire-drop search, auto-connect of the component
   created by that search, and compact profiler labels can each be switched off.
@@ -180,7 +181,8 @@ src/
   Settings/
     BlendifyOptions.cs         pure preference model, keymap actions and defaults
     InputChord.cs              chord types, key tokens, parsing and validation
-    BlendifySettings.cs        settings persistence and change broadcast
+    BlendifySettings.cs        settings lifecycle, legacy migration and change broadcast
+    BlendifySettingsCodec.cs   versioned XML persistence with fault-tolerant parsing
     InputMapping.cs            WinForms and physical input-state mapping
     SettingsCategory.cs        native Grasshopper Settings category and frontends
     SettingsUi.cs              shared settings control layout/live-update plumbing

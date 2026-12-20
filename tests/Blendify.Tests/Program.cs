@@ -15,6 +15,7 @@ namespace Blendify.Tests
             SocketTests.Register(tests);
             OptionsTests.Register(tests);
             CaptureControllerTests.Register(tests);
+            PersistenceTests.Register(tests);
 
             int failed = 0;
             foreach (var test in tests)

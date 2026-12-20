@@ -3,17 +3,20 @@
 
 using System;
 using System.Drawing;
+using System.IO;
+using Grasshopper;
 using Grasshopper.Kernel;
 
 namespace Blendify
 {
     /// <summary>
-    /// Process-wide Blendify preferences. Changes are applied live, persisted through a
-    /// Grasshopper settings server and broadcast to controls and overlays.
+    /// Process-wide Blendify preferences. Changes are applied live, persisted through the
+    /// versioned settings codec and broadcast to controls and overlays.
     /// </summary>
     internal static class BlendifySettings
     {
-        private const string DatabaseName = "Blendify";
+        private const string SettingsFileName = "Blendify.preferences.xml";
+        private const string LegacyDatabaseName = "Blendify";
 
         private static class SettingKeys
         {
@@ -41,7 +44,7 @@ namespace Blendify
         }
 
         private static BlendifyOptions _current = BlendifyOptions.Default;
-        private static GH_SettingsServer _server;
+        private static string _settingsPath;
         private static bool _loaded;
 
         public static BlendifyOptions Current => _current;
@@ -55,15 +58,14 @@ namespace Blendify
             if (_loaded)
                 return;
             _loaded = true;
-            try
+            _settingsPath = TryGetSettingsPath();
+            if (_settingsPath != null
+                && BlendifySettingsCodec.TryLoad(_settingsPath, out var loaded, out _))
             {
-                _server = new GH_SettingsServer(DatabaseName);
-                _current = Read(_server);
+                _current = loaded;
+                return;
             }
-            catch
-            {
-                _current = BlendifyOptions.Default;
-            }
+            _current = TryReadLegacySettings();
         }
 
         public static bool Update(BlendifyOptions options)
@@ -89,6 +91,53 @@ namespace Blendify
 
         public static bool ResetAll() => Update(BlendifyOptions.Default);
 
+        private static string TryGetSettingsPath()
+        {
+            try
+            {
+                return Path.Combine(Folders.SettingsFolder, SettingsFileName);
+            }
+            catch
+            {
+                return null;
+            }
+        }
+
+        private static BlendifyOptions TryReadLegacySettings()
+        {
+            try
+            {
+                string legacyPath = Path.Combine(Folders.SettingsFolder, LegacyDatabaseName + ".xml");
+                if (!File.Exists(legacyPath))
+                    return BlendifyOptions.Default;
+                var server = new GH_SettingsServer(LegacyDatabaseName);
+                var options = ReadLegacy(server);
+                _settingsPath = _settingsPath ?? TryGetSettingsPath();
+                if (_settingsPath != null)
+                {
+                    try
+                    {
+                        BlendifySettingsCodec.Save(_settingsPath, options);
+                    }
+                    catch
+                    {
+                        // Migration write failure is reported on the next explicit change.
+                    }
+                }
+                return options;
+            }
+            catch
+            {
+                return BlendifyOptions.Default;
+            }
+        }
+
+        private static void Save()
+        {
+            _settingsPath = _settingsPath ?? TryGetSettingsPath();
+            BlendifySettingsCodec.Save(_settingsPath, _current);
+        }
+
         private static void RaiseChanged()
         {
             var handlers = Changed;
@@ -107,7 +156,7 @@ namespace Blendify
             }
         }
 
-        private static BlendifyOptions Read(GH_SettingsServer server)
+        private static BlendifyOptions ReadLegacy(GH_SettingsServer server)
         {
             var defaults = BlendifyOptions.Default;
             var options = defaults with
@@ -204,36 +253,6 @@ namespace Blendify
             {
                 return fallback;
             }
-        }
-
-        private static void Save()
-        {
-            if (_server == null)
-                _server = new GH_SettingsServer(DatabaseName, false);
-
-            var options = _current;
-            _server.SetValue(SettingKeys.Pan, options.PanChord.ToString());
-            _server.SetValue(SettingKeys.Relay, options.RelayChord.ToString());
-            _server.SetValue(SettingKeys.Cut, options.CutChord.ToString());
-            _server.SetValue(SettingKeys.SuppressInsertConnect, (int)options.SuppressInsertConnectModifiers);
-            _server.SetValue(SettingKeys.AutoInsert, options.AutoInsertEnabled);
-            _server.SetValue(SettingKeys.OpenSearchOnWireDrop, options.OpenSearchOnWireDropEnabled);
-            _server.SetValue(SettingKeys.AutoConnectCreatedComponent, options.AutoConnectCreatedComponent);
-            _server.SetValue(SettingKeys.CompactProfiler, options.CompactProfilerEnabled);
-            _server.SetValue(SettingKeys.ProfilerZero, options.ProfilerZeroMilliseconds);
-            _server.SetValue(SettingKeys.ProfilerFast, options.ProfilerFastMilliseconds);
-            _server.SetValue(SettingKeys.ProfilerSlow, options.ProfilerSlowMilliseconds);
-            _server.SetValue(SettingKeys.RelayStroke, options.RelayStrokeColor);
-            _server.SetValue(SettingKeys.CutStroke, options.CutStrokeColor);
-            _server.SetValue(SettingKeys.RelayHighlight, options.RelayHighlightColor);
-            _server.SetValue(SettingKeys.CutHighlight, options.CutHighlightColor);
-            _server.SetValue(SettingKeys.InsertHighlight, options.InsertHighlightColor);
-            _server.SetValue(SettingKeys.ExactBoost, options.Ranking.ExactBoost);
-            _server.SetValue(SettingKeys.CompatibleWeight, options.Ranking.CompatibleWeight);
-            _server.SetValue(SettingKeys.FallbackWeight, options.Ranking.FallbackWeight);
-            _server.SetValue(SettingKeys.AliasBoost, options.Ranking.AliasBoost);
-            _server.SetValue(SettingKeys.CoreBoost, options.Ranking.CoreBoost);
-            _server.WritePersistentSettings();
         }
     }
 }
