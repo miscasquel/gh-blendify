@@ -371,18 +371,31 @@ namespace Blendify.Tests
 
         private static void VanillaOverlap()
         {
+            var canvas = VanillaMappings.CanvasControls;
             Assert.True(
-                VanillaMappings.FindOverlap(new InputChord(GestureButton.Middle, Modifiers.None))?.Contains("Radial menu") == true,
+                VanillaMappings.FindOverlap(new InputChord(GestureButton.Middle, Modifiers.None), canvas)
+                    ?.Contains("Radial menu") == true,
                 "middle click overlaps radial menu");
             Assert.True(
-                VanillaMappings.FindOverlap(new InputChord(GestureButton.Right, Modifiers.Control))?.Contains("Zoom canvas") == true,
+                VanillaMappings.FindOverlap(new InputChord(GestureButton.Right, Modifiers.Control), canvas)
+                    ?.Contains("Zoom canvas") == true,
                 "ctrl+rmb overlaps zoom");
             Assert.True(
-                VanillaMappings.FindOverlap(new InputChord(GestureButton.Left, Modifiers.None))?.Contains("Select") == true,
+                VanillaMappings.FindOverlap(new InputChord(GestureButton.Left, Modifiers.None), canvas)
+                    ?.Contains("Select") == true,
                 "left mouse overlaps selection");
             Assert.True(
-                VanillaMappings.FindOverlap(new InputChord(GestureButton.Left, Modifiers.Alt)) == null,
+                VanillaMappings.FindOverlap(new InputChord(GestureButton.Left, Modifiers.Alt), canvas) == null,
                 "unused chord has no overlap");
+
+            var saveChord = InputChord.Create(GestureButton.None, Modifiers.Control, new[] { 0x53 });
+            var menu = new[]
+            {
+                new VanillaMapping("Ctrl+S", "File → Save Document", new[] { saveChord }),
+            };
+            Assert.True(
+                VanillaMappings.FindOverlap(saveChord, menu)?.Contains("Save Document") == true,
+                "provided menu shortcut overlaps");
         }
 
         private static void Defaults()

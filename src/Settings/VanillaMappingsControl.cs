@@ -21,16 +21,31 @@ namespace Blendify
             table.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
 
             var info = InfoLabel(
-                "Grasshopper's built-in canvas controls and menu shortcuts, listed only for "
-                + "reference so overlaps are easy to spot. These are not Blendify bindings "
-                + "and Blendify cannot remap them; an overlapping binding takes over that "
-                + "input while its gesture is active.");
+                "Grasshopper's built-in canvas controls and current menu shortcuts, read from "
+                + "the active editor, listed only for reference so overlaps are easy to spot. "
+                + "These are not Blendify bindings and Blendify cannot remap them; an "
+                + "overlapping binding takes over that input while its gesture is active.");
             table.Controls.Add(info, 0, 0);
             table.SetColumnSpan(info, 2);
 
             int row = 1;
             row = AddSection(table, row, "Stock canvas controls", VanillaMappings.CanvasControls);
-            row = AddSection(table, row, "Stock menu shortcuts", VanillaMappings.MenuShortcuts);
+            var menuShortcuts = GrasshopperMenuShortcuts.GetCurrent();
+            if (menuShortcuts.Count > 0)
+            {
+                row = AddSection(table, row, "Current Grasshopper menu shortcuts", menuShortcuts);
+            }
+            else
+            {
+                var unavailable = RegisterWrap(new Label
+                {
+                    AutoSize = true,
+                    Margin = new Padding(0, 10, 0, 2),
+                    Text = "Grasshopper menu shortcuts are unavailable while no editor is active.",
+                });
+                table.Controls.Add(unavailable, 0, row);
+                table.SetColumnSpan(unavailable, 2);
+            }
 
             FinishLayout(table);
         }

@@ -295,10 +295,21 @@ namespace Blendify
 
             Apply(o => o.WithChord(action, chord));
             var message = BlendifyOptions.ActionName(action) + " bound to " + chord.ToDisplayString() + ".";
-            var vanilla = VanillaMappings.FindOverlap(chord);
+            var vanilla = FindVanillaOverlap(chord);
             if (!string.IsNullOrEmpty(vanilla))
                 message += " Overlaps vanilla Grasshopper: " + vanilla + ".";
             SetStatus(message, false);
+        }
+
+        private static string FindVanillaOverlap(InputChord chord)
+        {
+            string canvas = VanillaMappings.FindOverlap(chord, VanillaMappings.CanvasControls);
+            string menu = VanillaMappings.FindOverlap(chord, GrasshopperMenuShortcuts.GetCurrent());
+            if (string.IsNullOrEmpty(canvas))
+                return menu;
+            if (string.IsNullOrEmpty(menu))
+                return canvas;
+            return canvas + "; " + menu;
         }
 
         private void OnCaptureInterrupted(string reason)

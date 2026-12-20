@@ -42,6 +42,17 @@ namespace Blendify
         public static bool IsKeyDown(int virtualKey)
             => ChordKeys.IsValidKey(virtualKey) && IsRawKeyDown(virtualKey);
 
+        public static InputChord? ShortcutChord(Keys keys)
+        {
+            Keys key = keys & Keys.KeyCode;
+            if (key == Keys.None)
+                return null;
+            return InputChord.Create(
+                GestureButton.None,
+                ToModifiers(keys),
+                new[] { (int)key });
+        }
+
         public static Modifiers GetHeldModifiers()
         {
             var modifiers = ToModifiers(Control.ModifierKeys);

@@ -41,10 +41,10 @@ The defaults are the gestures and values described below.
   suppress-auto-connect modifier (default `Alt`) is configurable from the
   `Ctrl`/`Shift`/`Alt` checkboxes.
 - **Vanilla Grasshopper**: reference list of Grasshopper's built-in canvas controls and
-  stock menu shortcuts, so overlaps with custom Blendify bindings are easy to spot. These
-  are Grasshopper's own behaviours and shortcuts, not Blendify bindings; Blendify cannot
-  remap them. An overlapping Blendify binding takes over that input while its gesture is
-  active.
+  current menu shortcuts read from the active editor, so overlaps with custom Blendify
+  bindings are easy to spot. These are Grasshopper's own behaviours and shortcuts, not
+  Blendify bindings; Blendify cannot remap them. An overlapping Blendify binding takes
+  over that input while its gesture is active.
 - **Colours**: separate colours for the relay sweep trail, relay wire highlight, cut sweep
   trail, cut wire highlight and node-insertion wire highlight.
 - **Profiler**: neutral, fast and slow thresholds (in ms) for the compact labels; defaults
@@ -190,7 +190,8 @@ src/
     KeyCaptureController.cs    testable key/mouse chord capture state machine
     CaptureSurfaceControl.cs   focusable status surface used while recording a binding
     OptionsSettingsControls.cs behaviour, colour, profiler and search-ranking panels
-    VanillaMappings.cs         stock Grasshopper controls/shortcuts and overlap lookup
+    VanillaMappings.cs         stock canvas controls and overlap lookup
+    GrasshopperMenuShortcuts.cs live menu-shortcut reader for overlap reference
     VanillaMappingsControl.cs  vanilla Grasshopper reference panel
     ChordRecorder.cs           pure simultaneous-input recording state
   Interactions/
