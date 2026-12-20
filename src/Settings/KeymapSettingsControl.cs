@@ -20,14 +20,12 @@ namespace Blendify
         private readonly CheckBox _suppressCtrl;
         private readonly CheckBox _suppressShift;
         private readonly CheckBox _suppressAlt;
-        private readonly Label _status;
-        private readonly KeyCaptureBox _captureBox = new KeyCaptureBox();
+        private readonly CaptureSurfaceControl _captureSurface = new CaptureSurfaceControl();
         private readonly Timer _captureTimer = new Timer { Interval = 25 };
 
         private GestureAction? _capturingAction;
-        private ChordRecorder _recorder;
+        private KeyCaptureController _captureController;
         private Form _captureForm;
-        private InputChord _lastCapturePreview = InputChord.Unbound;
 
         public KeymapSettingsControl()
         {
@@ -116,26 +114,19 @@ namespace Blendify
             table.SetColumnSpan(reset, 3);
             row++;
 
-            _status = new Label
-            {
-                AutoSize = false,
-                Size = new Size(ContentWidth, 64),
-                ForeColor = SystemColors.GrayText,
-                Margin = new Padding(0, 2, 0, 0),
-                Text = "Any key/mouse combination can be bound. Unbound gestures fall back to Grasshopper.",
-            };
-            table.Controls.Add(_status, 0, row);
-            table.SetColumnSpan(_status, 3);
+            _captureSurface.Dock = DockStyle.Fill;
+            _captureSurface.Margin = new Padding(0, 2, 0, 0);
+            table.Controls.Add(_captureSurface, 0, row);
+            table.SetColumnSpan(_captureSurface, 3);
 
             FinishLayout(table);
-            Controls.Add(_captureBox);
-            _captureBox.KeyDown += OnCaptureKeyDown;
-            _captureBox.KeyUp += OnCaptureKeyUp;
-            _captureBox.KeyPress += OnCaptureKeyPress;
-            _captureBox.MouseDown += OnCaptureMouseDown;
-            _captureBox.MouseUp += OnCaptureMouseUp;
-            _captureBox.MouseCaptureChanged += OnCaptureMouseCaptureChanged;
-            _captureBox.LostFocus += OnCaptureLostFocus;
+            _captureSurface.KeyDown += OnCaptureKeyDown;
+            _captureSurface.KeyUp += OnCaptureKeyUp;
+            _captureSurface.KeyPress += OnCaptureKeyPress;
+            _captureSurface.MouseDown += OnCaptureMouseDown;
+            _captureSurface.MouseUp += OnCaptureMouseUp;
+            _captureSurface.MouseCaptureChanged += OnCaptureMouseCaptureChanged;
+            _captureSurface.LostFocus += OnCaptureLostFocus;
             _captureTimer.Tick += OnCaptureTimerTick;
             RefreshFromSettings();
         }
@@ -212,25 +203,26 @@ namespace Blendify
         {
             StopCapture();
             _capturingAction = action;
-            _recorder = new ChordRecorder();
-            _lastCapturePreview = InputChord.Unbound;
             foreach (var pair in _changeButtons)
                 pair.Value.Text = pair.Key == action ? "Press input…" : "Change…";
 
-            ShowCaptureProgress(InputChord.Unbound);
-            _captureForm = FindForm();
-            if (_captureForm != null)
-                _captureForm.Deactivate += OnCaptureFormDeactivate;
-            _captureBox.Select();
-            bool focused = _captureBox.Focus();
-            if (focused)
-                _captureBox.Capture = true;
-            if (!focused || !_captureBox.Focused || !_captureBox.Capture)
+            _captureController = new KeyCaptureController(
+                _captureSurface,
+                InputMapping.GetHeldModifiers,
+                ShowCaptureProgress,
+                OnCaptureCompleted,
+                OnCaptureInterrupted);
+            if (!_captureController.Start())
             {
+                _captureController = null;
                 StopCapture();
                 SetStatus("Could not start input capture. Click Change and try again.", true);
                 return;
             }
+
+            _captureForm = FindForm();
+            if (_captureForm != null)
+                _captureForm.Deactivate += OnCaptureFormDeactivate;
             _captureTimer.Start();
         }
 
@@ -260,11 +252,13 @@ namespace Blendify
                 _captureForm.Deactivate -= OnCaptureFormDeactivate;
                 _captureForm = null;
             }
+            if (_captureController != null)
+            {
+                _captureController.Cancel();
+                _captureController = null;
+            }
             var action = _capturingAction;
             _capturingAction = null;
-            _recorder = null;
-            if (_captureBox.Capture)
-                _captureBox.Capture = false;
             if (!action.HasValue)
                 return;
 
@@ -282,103 +276,7 @@ namespace Blendify
             SetStatus(error ?? "Binding unchanged.", error != null);
         }
 
-        private void OnCaptureFormDeactivate(object sender, EventArgs e)
-        {
-            CancelCapture();
-        }
-
-        private void OnCaptureMouseCaptureChanged(object sender, EventArgs e)
-        {
-            if (_capturingAction != null && !_captureBox.Capture)
-                CancelCapture("Input capture was lost. Click Change and try again.");
-        }
-
-        private void OnCaptureLostFocus(object sender, EventArgs e)
-        {
-            if (_capturingAction != null && !_captureBox.Focused)
-                CancelCapture("Input capture was interrupted. Click Change and try again.");
-        }
-
-        private void OnCaptureKeyDown(object sender, KeyEventArgs e)
-        {
-            if (_capturingAction == null)
-                return;
-            e.Handled = true;
-            e.SuppressKeyPress = true;
-            if (e.KeyCode == Keys.Escape)
-            {
-                CancelCapture();
-                return;
-            }
-            _recorder.KeyDown((int)e.KeyCode, InputMapping.GetHeldModifiers());
-            AfterCaptureInput();
-        }
-
-        private void OnCaptureKeyUp(object sender, KeyEventArgs e)
-        {
-            if (_capturingAction == null)
-                return;
-            e.Handled = true;
-            _recorder.KeyUp((int)e.KeyCode, InputMapping.GetHeldModifiers());
-            AfterCaptureInput();
-        }
-
-        private void OnCaptureKeyPress(object sender, KeyPressEventArgs e)
-        {
-            if (_capturingAction != null)
-                e.Handled = true;
-        }
-
-        private void OnCaptureMouseDown(object sender, MouseEventArgs e)
-        {
-            if (_capturingAction == null)
-                return;
-            var button = InputMapping.ToGestureButton(e.Button);
-            if (button == GestureButton.None)
-                return;
-            _recorder.MouseDown(button, InputMapping.GetHeldModifiers());
-            AfterCaptureInput();
-        }
-
-        private void OnCaptureMouseUp(object sender, MouseEventArgs e)
-        {
-            if (_capturingAction == null)
-                return;
-            var button = InputMapping.ToGestureButton(e.Button);
-            if (button == GestureButton.None)
-                return;
-            _recorder.MouseUp(button, InputMapping.GetHeldModifiers());
-            AfterCaptureInput();
-        }
-
-        private void OnCaptureTimerTick(object sender, EventArgs e)
-        {
-            if (_capturingAction == null)
-                return;
-            if (!_captureBox.Focused || !_captureBox.Capture)
-            {
-                CancelCapture("Input capture was interrupted. Click Change and try again.");
-                return;
-            }
-            _recorder.Sync(InputMapping.GetHeldModifiers());
-            AfterCaptureInput();
-        }
-
-        private void AfterCaptureInput()
-        {
-            if (_capturingAction == null)
-                return;
-            var preview = _recorder.Recorded;
-            if (preview != _lastCapturePreview)
-            {
-                _lastCapturePreview = preview;
-                ShowCaptureProgress(preview);
-            }
-            if (_recorder.IsIdle && _recorder.HasPrimary)
-                CompleteCapture(_recorder.Recorded);
-        }
-
-        private void CompleteCapture(InputChord chord)
+        private void OnCaptureCompleted(InputChord chord)
         {
             if (_capturingAction == null)
                 return;
@@ -405,10 +303,83 @@ namespace Blendify
             SetStatus(message, false);
         }
 
+        private void OnCaptureInterrupted(string reason)
+        {
+            if (_capturingAction == null)
+                return;
+            StopCapture();
+            SetStatus(reason, true);
+        }
+
+        private void OnCaptureFormDeactivate(object sender, EventArgs e)
+        {
+            CancelCapture();
+        }
+
+        private void OnCaptureMouseCaptureChanged(object sender, EventArgs e)
+        {
+            _captureController?.InterruptIfUnhealthy(KeyCaptureController.InterruptedMessage);
+        }
+
+        private void OnCaptureLostFocus(object sender, EventArgs e)
+        {
+            _captureController?.InterruptIfUnhealthy(KeyCaptureController.InterruptedMessage);
+        }
+
+        private void OnCaptureKeyDown(object sender, KeyEventArgs e)
+        {
+            if (_capturingAction == null)
+                return;
+            e.Handled = true;
+            e.SuppressKeyPress = true;
+            if (e.KeyCode == Keys.Escape)
+            {
+                CancelCapture();
+                return;
+            }
+            _captureController?.KeyDown((int)e.KeyCode);
+        }
+
+        private void OnCaptureKeyUp(object sender, KeyEventArgs e)
+        {
+            if (_capturingAction == null)
+                return;
+            e.Handled = true;
+            _captureController?.KeyUp((int)e.KeyCode);
+        }
+
+        private void OnCaptureKeyPress(object sender, KeyPressEventArgs e)
+        {
+            if (_capturingAction != null)
+                e.Handled = true;
+        }
+
+        private void OnCaptureMouseDown(object sender, MouseEventArgs e)
+        {
+            if (_capturingAction == null)
+                return;
+            var button = InputMapping.ToGestureButton(e.Button);
+            if (button != GestureButton.None)
+                _captureController?.MouseDown(button);
+        }
+
+        private void OnCaptureMouseUp(object sender, MouseEventArgs e)
+        {
+            if (_capturingAction == null)
+                return;
+            var button = InputMapping.ToGestureButton(e.Button);
+            if (button != GestureButton.None)
+                _captureController?.MouseUp(button);
+        }
+
+        private void OnCaptureTimerTick(object sender, EventArgs e)
+        {
+            _captureController?.Tick();
+        }
+
         private void SetStatus(string text, bool error)
         {
-            _status.Text = text;
-            _status.ForeColor = error ? Color.Firebrick : SystemColors.GrayText;
+            _captureSurface.SetMessage(text, error);
         }
 
         protected override void Dispose(bool disposing)
@@ -419,19 +390,6 @@ namespace Blendify
                 _captureTimer.Dispose();
             }
             base.Dispose(disposing);
-        }
-
-        /// <summary>Tiny focusable control that receives all keys and captured mouse input.</summary>
-        private sealed class KeyCaptureBox : Control
-        {
-            public KeyCaptureBox()
-            {
-                SetStyle(ControlStyles.Selectable, true);
-                TabStop = false;
-                Size = new Size(1, 1);
-            }
-
-            protected override bool IsInputKey(Keys keyData) => true;
         }
     }
 }
