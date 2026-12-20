@@ -25,6 +25,16 @@ namespace Blendify
         {
             if (section == SettingsSection.Vanilla) _boldFont = new Font(Font, FontStyle.Bold);
             var table = CreateTable(2);
+            if (section == SettingsSection.Vanilla)
+            {
+                table.ColumnStyles[0] = new ColumnStyle(SizeType.Percent, 45f);
+                table.ColumnStyles[1] = new ColumnStyle(SizeType.Percent, 55f);
+            }
+            else
+            {
+                table.ColumnStyles[0] = new ColumnStyle(SizeType.AutoSize);
+                table.ColumnStyles[1] = new ColumnStyle(SizeType.Percent, 100f);
+            }
             switch (section)
             {
                 case SettingsSection.Behaviour: BuildBehaviour(table); break;
@@ -141,12 +151,12 @@ namespace Blendify
         private void AddCheck(TableLayoutPanel table, int row, string text,
             Func<BlendifyOptions, bool> get, Func<BlendifyOptions, bool, BlendifyOptions> set)
         {
-            var box = Wrap(new CheckBox
+            var box = new CheckBox
             {
                 AutoSize = true,
                 Margin = new Padding(0, 3, 0, 3),
                 Text = text,
-            });
+            };
             box.CheckedChanged += (s, e) => { if (!Updating) { bool value = box.Checked; Apply(o => set(o, value)); } };
             AddSpan(table, row, box, 2);
             _checks.Add((box, get));
@@ -157,8 +167,8 @@ namespace Blendify
         {
             var swatch = new Button
             {
-                Width = 105, Height = 25, FlatStyle = FlatStyle.Flat, Margin = new Padding(6, 2, 0, 2),
-                TextAlign = ContentAlignment.MiddleCenter, UseVisualStyleBackColor = false,
+                Height = 25, FlatStyle = FlatStyle.Flat, Margin = new Padding(6, 2, 0, 2),
+                Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleCenter, UseVisualStyleBackColor = false,
             };
             swatch.FlatAppearance.BorderColor = SystemColors.ControlDark;
             swatch.Click += (s, e) =>
@@ -181,7 +191,7 @@ namespace Blendify
             var box = new NumericUpDown
             {
                 DecimalPlaces = decimals, Minimum = min, Maximum = max, Increment = increment,
-                Width = 85, Margin = new Padding(6, 2, 0, 2), TextAlign = HorizontalAlignment.Right,
+                Dock = DockStyle.Fill, Margin = new Padding(6, 2, 0, 2), TextAlign = HorizontalAlignment.Right,
             };
             box.ValueChanged += (s, e) => { if (!Updating) { double value = (double)box.Value; Apply(o => set(o, value)); } };
             AddRow(table, row, Caption(label), box);
@@ -204,8 +214,9 @@ namespace Blendify
             AddSpan(table, row++, header, 2);
             foreach (var mapping in mappings)
             {
-                var input = Wrap(new Label { AutoSize = true, Margin = new Padding(0, 2, 8, 2), Text = mapping.Input }, 0.49f);
-                var action = Wrap(new Label { AutoSize = true, Margin = new Padding(0, 2, 0, 2), Text = mapping.Action }, 0.49f);
+                var input = WrapLabel(mapping.Input, 2, 2);
+                input.Margin = new Padding(0, 2, 8, 2);
+                var action = WrapLabel(mapping.Action, 2, 2);
                 AddRow(table, row++, input, action);
             }
             return row;

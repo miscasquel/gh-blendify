@@ -185,7 +185,6 @@ src/
     SettingsStore.cs           key=value file format, atomic write, tolerant parse
     SettingsCategory.cs        native Grasshopper Settings category and frontends
     SettingsUi.cs              shared settings base, layout and live-update plumbing
-    SettingsLayout.cs          pure wrap-width math for responsive settings layout
     CaptureSession.cs          pure capture event forwarding and completion state
     KeymapSettingsControl.cs   gesture bindings, capture surface and suppress modifier
     OptionsSettingsControls.cs behaviour, colour, profiler, search and vanilla panels

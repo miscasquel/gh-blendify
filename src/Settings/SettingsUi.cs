@@ -2,7 +2,6 @@
 // Copyright (C) 2026 miscasquel
 
 using System;
-using System.Collections.Generic;
 using System.Drawing;
 using System.Windows.Forms;
 
@@ -11,14 +10,8 @@ namespace Blendify
     /// <summary>Shared layout, live-update and save-error plumbing for settings controls.</summary>
     internal abstract class SettingsControlBase : UserControl
     {
-        protected const int ContentWidth = 290;
-
-        private readonly List<(Control Control, float Weight)> _wraps =
-            new List<(Control Control, float Weight)>();
         private readonly bool _subscribed;
         private bool _saveErrorShown;
-        private bool _reflowing;
-        private TableLayoutPanel _table;
 
         protected bool Updating { get; private set; }
 
@@ -81,47 +74,11 @@ namespace Blendify
 
         protected void FinishLayout(TableLayoutPanel table, int width = 312)
         {
-            _table = table;
             Controls.Add(table);
             Width = width;
-            Reflow();
+            table.Width = Math.Max(200, width - Padding.Horizontal);
+            table.PerformLayout();
             Height = table.GetPreferredSize(new Size(table.Width, 0)).Height + Padding.Vertical;
-        }
-
-        protected override void OnLayout(LayoutEventArgs e)
-        {
-            base.OnLayout(e);
-            Reflow();
-        }
-
-        protected T Wrap<T>(T control, float weight = 1f) where T : Control
-        {
-            _wraps.Add((control, weight));
-            return control;
-        }
-
-        private void Reflow()
-        {
-            if (_reflowing || _table == null)
-                return;
-            _reflowing = true;
-            try
-            {
-                int available = Math.Max(120, ClientSize.Width - Padding.Horizontal);
-                if (_table.Width != available)
-                    _table.Width = available;
-                foreach (var entry in _wraps)
-                {
-                    int width = SettingsLayout.WrapWidth(available, entry.Weight, entry.Control.Margin.Horizontal);
-                    var maximum = new Size(width, 0);
-                    if (entry.Control.MaximumSize != maximum)
-                        entry.Control.MaximumSize = maximum;
-                }
-            }
-            finally
-            {
-                _reflowing = false;
-            }
         }
 
         protected static TableLayoutPanel CreateTable(int columns)
@@ -140,15 +97,16 @@ namespace Blendify
             return table;
         }
 
-        protected Label InfoLabel(string text) => WrapLabel(text, 0, 8);
+        protected static Label InfoLabel(string text) => WrapLabel(text, 0, 8);
 
-        protected Label WrapLabel(string text, int top = 0, int bottom = 0, float weight = 1f)
-            => Wrap(new Label
+        protected static Label WrapLabel(string text, int top = 0, int bottom = 0)
+            => new Label
             {
                 AutoSize = true,
+                Dock = DockStyle.Fill,
                 Margin = new Padding(0, top, 0, bottom),
                 Text = text,
-            }, weight);
+            };
 
         protected static Label Caption(string text)
             => new Label

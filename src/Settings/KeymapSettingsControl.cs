@@ -24,6 +24,9 @@ namespace Blendify
         public KeymapSettingsControl()
         {
             var table = CreateTable(3);
+            table.ColumnStyles[0] = new ColumnStyle(SizeType.Percent, 100f);
+            table.ColumnStyles[1] = new ColumnStyle(SizeType.AutoSize);
+            table.ColumnStyles[2] = new ColumnStyle(SizeType.AutoSize);
             void Add(Control control, int column, int row, int span = 1)
             {
                 table.Controls.Add(control, column, row);
