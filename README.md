@@ -25,8 +25,7 @@ Preferences…*). It lets you rebind the mouse gestures, change the modifier hel
 suppress auto-connect, toggle the automatic behaviours, recolour the relay/cut/insertion
 highlights and trails, tune the compact profiler thresholds and adjust the socket/search
 ranking weights. Changes apply immediately and are stored in Grasshopper's settings folder
-(`Blendify.preferences.xml`; settings from the older `Blendify.xml` are migrated on first load).
-The defaults are the gestures and values described below.
+(`Blendify.preferences`). The defaults are the gestures and values described below.
 
 - **Behaviour**: auto-insert, unconnected wire-drop search, auto-connect of the component
   created by that search, and compact profiler labels can each be switched off.
@@ -179,23 +178,17 @@ src/
   MmbCanvasValidator.cs        suppresses GH's MMB canvas menu as a backstop
   ProfilerOverlay.cs           compact solve-time labels over components and groups
   Settings/
-    BlendifyOptions.cs         pure preference model, keymap actions and defaults
-    InputChord.cs              chord types, parsing, validation and matching
-    ChordKeys.cs               virtual-key token parsing and formatting
-    BlendifySettings.cs        settings lifecycle, legacy migration and change broadcast
-    BlendifySettingsCodec.cs   versioned XML persistence with fault-tolerant parsing
-    InputMapping.cs            WinForms and physical input-state mapping
+    BlendifyOptions.cs         preference model, action metadata, normalization
+    InputChord.cs              chord types, numeric key codes and parsing
+    InputMapping.cs            WinForms/physical input mapping and display names
+    BlendifySettings.cs        simple key=value persistence and change broadcast
     SettingsCategory.cs        native Grasshopper Settings category and frontends
-    SettingsUi.cs              shared settings control layout/live-update plumbing
-    SettingsLayout.cs          pure wrap-width math for responsive settings layout
-    KeymapSettingsControl.cs   gesture bindings and suppress-auto-connect modifier
-    KeyCaptureController.cs    testable key/mouse chord capture state machine
-    CaptureSurfaceControl.cs   focusable status surface used while recording a binding
-    OptionsSettingsControls.cs behaviour, colour, profiler and search-ranking panels
+    SettingsUi.cs              shared settings base, layout and live-update plumbing
+    ChordRecorder.cs           pure simultaneous-input recording state
+    KeymapSettingsControl.cs   gesture bindings, capture surface and suppress modifier
+    OptionsSettingsControls.cs behaviour, colour, profiler, search and vanilla panels
     VanillaMappings.cs         stock canvas controls and overlap lookup
     GrasshopperMenuShortcuts.cs live menu-shortcut reader for overlap reference
-    VanillaMappingsControl.cs  vanilla Grasshopper reference panel
-    ChordRecorder.cs           pure simultaneous-input recording state
   Interactions/
     IGestureInteraction.cs     shared marker for keymap-started interactions
     PanInteraction.cs          configurable mouse-chord pan

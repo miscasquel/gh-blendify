@@ -1,132 +1,67 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 miscasquel
-
 using System;
 using System.Collections.Generic;
 using System.Drawing;
-
 namespace Blendify
 {
-    internal enum GestureAction
-    {
-        PanCanvas,
-        InsertRelay,
-        CutWires,
-    }
-
+    internal enum GestureAction { PanCanvas, InsertRelay, CutWires }
     /// <summary>User preferences, stored in Grasshopper's settings folder.</summary>
     internal sealed record BlendifyOptions
     {
         private const double MaxThreshold = 1_000_000.0;
-
         public InputChord PanChord { get; init; } = new InputChord(GestureButton.Middle, Modifiers.None);
-
         public InputChord RelayChord { get; init; } = new InputChord(GestureButton.Right, Modifiers.Shift);
-
         public InputChord CutChord { get; init; } = new InputChord(GestureButton.Right, Modifiers.Control);
-
         public Modifiers SuppressInsertConnectModifiers { get; init; } = Modifiers.Alt;
-
         public bool AutoInsertEnabled { get; init; } = true;
-
         public bool OpenSearchOnWireDropEnabled { get; init; } = true;
-
         public bool AutoConnectCreatedComponent { get; init; } = true;
-
         public bool CompactProfilerEnabled { get; init; } = true;
-
         public double ProfilerZeroMilliseconds { get; init; } = 0.05;
-
         public double ProfilerFastMilliseconds { get; init; } = 5.0;
-
         public double ProfilerSlowMilliseconds { get; init; } = 50.0;
-
         public Color RelayStrokeColor { get; init; } = Color.FromArgb(90, 200, 255);
-
         public Color CutStrokeColor { get; init; } = Color.FromArgb(255, 70, 70);
-
         public Color RelayHighlightColor { get; init; } = Color.FromArgb(255, 200, 40);
-
         public Color CutHighlightColor { get; init; } = Color.FromArgb(255, 200, 40);
-
         public Color InsertHighlightColor { get; init; } = Color.FromArgb(255, 200, 40);
-
         public SocketRankingWeights Ranking { get; init; } = SocketRankingWeights.Default;
-
         public static BlendifyOptions Default { get; } = new BlendifyOptions();
-
         public static readonly GestureAction[] KeymapActions =
         {
-            GestureAction.PanCanvas,
-            GestureAction.InsertRelay,
-            GestureAction.CutWires,
+            GestureAction.PanCanvas, GestureAction.InsertRelay, GestureAction.CutWires,
         };
-
-        public static string ActionName(GestureAction action)
+        public static string ActionName(GestureAction action) => action switch
         {
-            switch (action)
-            {
-                case GestureAction.PanCanvas:
-                    return "Pan canvas";
-                case GestureAction.InsertRelay:
-                    return "Insert relay(s)";
-                case GestureAction.CutWires:
-                    return "Cut wires";
-                default:
-                    return action.ToString();
-            }
-        }
-
-        public static string ActionDescription(GestureAction action)
+            GestureAction.PanCanvas => "Pan canvas",
+            GestureAction.InsertRelay => "Insert relay(s)",
+            GestureAction.CutWires => "Cut wires",
+            _ => action.ToString(),
+        };
+        public static string ActionDescription(GestureAction action) => action switch
         {
-            switch (action)
-            {
-                case GestureAction.PanCanvas:
-                    return "Drag to pan the canvas.";
-                case GestureAction.InsertRelay:
-                    return "Sweep across wires to insert one Relay per source.";
-                case GestureAction.CutWires:
-                    return "Stroke across wires to cut them.";
-                default:
-                    return string.Empty;
-            }
-        }
-
-        public InputChord GetChord(GestureAction action)
+            GestureAction.PanCanvas => "Drag to pan the canvas.",
+            GestureAction.InsertRelay => "Sweep across wires to insert one Relay per source.",
+            GestureAction.CutWires => "Stroke across wires to cut them.",
+            _ => "",
+        };
+        public InputChord GetChord(GestureAction action) => action switch
         {
-            switch (action)
-            {
-                case GestureAction.PanCanvas:
-                    return PanChord;
-                case GestureAction.InsertRelay:
-                    return RelayChord;
-                case GestureAction.CutWires:
-                    return CutChord;
-                default:
-                    return InputChord.Unbound;
-            }
-        }
-
-        public BlendifyOptions WithChord(GestureAction action, InputChord chord)
+            GestureAction.PanCanvas => PanChord,
+            GestureAction.InsertRelay => RelayChord,
+            GestureAction.CutWires => CutChord,
+            _ => InputChord.Unbound,
+        };
+        public BlendifyOptions WithChord(GestureAction action, InputChord chord) => action switch
         {
-            switch (action)
-            {
-                case GestureAction.PanCanvas:
-                    return this with { PanChord = chord };
-                case GestureAction.InsertRelay:
-                    return this with { RelayChord = chord };
-                case GestureAction.CutWires:
-                    return this with { CutChord = chord };
-                default:
-                    return this;
-            }
-        }
-
+            GestureAction.PanCanvas => this with { PanChord = chord },
+            GestureAction.InsertRelay => this with { RelayChord = chord },
+            GestureAction.CutWires => this with { CutChord = chord },
+            _ => this,
+        };
         public bool TryMatchChord(
-            GestureButton button,
-            Modifiers modifiers,
-            Func<int, bool> isKeyDown,
-            out GestureAction action)
+            GestureButton button, Modifiers modifiers, Func<int, bool> isKeyDown, out GestureAction action)
         {
             modifiers &= InputChord.ModifierMask;
             GestureAction? best = null;
@@ -134,8 +69,7 @@ namespace Blendify
             foreach (var candidate in KeymapActions)
             {
                 var chord = GetChord(candidate);
-                if (!chord.Matches(button, modifiers, isKeyDown))
-                    continue;
+                if (!chord.Matches(button, modifiers, isKeyDown)) continue;
                 int keys = chord.KeyCount;
                 if (keys > bestKeys)
                 {
@@ -143,7 +77,6 @@ namespace Blendify
                     best = candidate;
                 }
             }
-
             if (best.HasValue)
             {
                 action = best.Value;
@@ -152,116 +85,73 @@ namespace Blendify
             action = default;
             return false;
         }
-
         public static bool ChordsConflict(InputChord a, InputChord b)
             => a.IsBound && b.IsBound
-                && (a == b
-                    || (a.Modifiers == b.Modifiers
-                        && a.RequiredButton == b.RequiredButton
-                        && a.KeyCount == b.KeyCount));
-
+                && (a == b || (a.Modifiers == b.Modifiers
+                    && a.RequiredButton == b.RequiredButton && a.KeyCount == b.KeyCount));
         public GestureAction? FindChordConflict(GestureAction action, InputChord chord)
         {
-            if (!chord.IsBound)
-                return null;
+            if (!chord.IsBound) return null;
             foreach (var candidate in KeymapActions)
-            {
-                if (candidate != action && ChordsConflict(GetChord(candidate), chord))
-                    return candidate;
-            }
+                if (candidate != action && ChordsConflict(GetChord(candidate), chord)) return candidate;
             return null;
         }
-
         public bool IsInsertConnectSuppressed(Modifiers held)
         {
             var required = SuppressInsertConnectModifiers & InputChord.ModifierMask;
-            if (required == Modifiers.None)
-                return false;
-            return (held & required) == required;
+            return required != Modifiers.None && (held & required) == required;
         }
-
         public BlendifyOptions Normalize()
         {
-            var defaults = Default;
+            var d = Default;
             var result = this with
             {
-                ProfilerZeroMilliseconds = SanitizeThreshold(
-                    ProfilerZeroMilliseconds, defaults.ProfilerZeroMilliseconds),
-                ProfilerFastMilliseconds = SanitizeThreshold(
-                    ProfilerFastMilliseconds, defaults.ProfilerFastMilliseconds),
-                ProfilerSlowMilliseconds = SanitizeThreshold(
-                    ProfilerSlowMilliseconds, defaults.ProfilerSlowMilliseconds),
-                RelayStrokeColor = SanitizeColor(RelayStrokeColor, defaults.RelayStrokeColor),
-                CutStrokeColor = SanitizeColor(CutStrokeColor, defaults.CutStrokeColor),
-                RelayHighlightColor = SanitizeColor(RelayHighlightColor, defaults.RelayHighlightColor),
-                CutHighlightColor = SanitizeColor(CutHighlightColor, defaults.CutHighlightColor),
-                InsertHighlightColor = SanitizeColor(InsertHighlightColor, defaults.InsertHighlightColor),
+                ProfilerZeroMilliseconds = Threshold(ProfilerZeroMilliseconds, d.ProfilerZeroMilliseconds),
+                ProfilerFastMilliseconds = Threshold(ProfilerFastMilliseconds, d.ProfilerFastMilliseconds),
+                ProfilerSlowMilliseconds = Threshold(ProfilerSlowMilliseconds, d.ProfilerSlowMilliseconds),
+                RelayStrokeColor = ColorValue(RelayStrokeColor, d.RelayStrokeColor),
+                CutStrokeColor = ColorValue(CutStrokeColor, d.CutStrokeColor),
+                RelayHighlightColor = ColorValue(RelayHighlightColor, d.RelayHighlightColor),
+                CutHighlightColor = ColorValue(CutHighlightColor, d.CutHighlightColor),
+                InsertHighlightColor = ColorValue(InsertHighlightColor, d.InsertHighlightColor),
                 Ranking = Ranking.Normalize(),
-                SuppressInsertConnectModifiers = SanitizeSuppressModifiers(SuppressInsertConnectModifiers),
+                SuppressInsertConnectModifiers = SuppressModifiers(SuppressInsertConnectModifiers),
             };
-
-            double zero = result.ProfilerZeroMilliseconds;
-            double fast = Math.Max(result.ProfilerFastMilliseconds, zero);
-            double slow = Math.Max(result.ProfilerSlowMilliseconds, fast);
+            double fast = Math.Max(result.ProfilerFastMilliseconds, result.ProfilerZeroMilliseconds);
             result = result with
             {
                 ProfilerFastMilliseconds = fast,
-                ProfilerSlowMilliseconds = slow,
+                ProfilerSlowMilliseconds = Math.Max(result.ProfilerSlowMilliseconds, fast),
             };
-            return NormalizeKeymap(result, defaults);
-        }
-
-        private static BlendifyOptions NormalizeKeymap(BlendifyOptions options, BlendifyOptions defaults)
-        {
             var used = new List<InputChord>();
-            var result = options;
             foreach (var action in KeymapActions)
             {
                 var chord = result.GetChord(action);
-                if (!chord.TryValidate(out _))
-                    chord = defaults.GetChord(action);
+                if (!chord.TryValidate(out _)) chord = d.GetChord(action);
                 if (ConflictsWithAny(used, chord))
                 {
-                    var fallback = defaults.GetChord(action);
-                    chord = fallback.IsBound && !ConflictsWithAny(used, fallback)
-                        ? fallback
-                        : InputChord.Unbound;
+                    var fallback = d.GetChord(action);
+                    chord = !ConflictsWithAny(used, fallback) ? fallback : InputChord.Unbound;
                 }
-                if (chord.IsBound)
-                    used.Add(chord);
+                if (chord.IsBound) used.Add(chord);
                 result = result.WithChord(action, chord);
             }
             return result;
         }
-
         private static bool ConflictsWithAny(List<InputChord> used, InputChord chord)
         {
             foreach (var existing in used)
-            {
-                if (ChordsConflict(existing, chord))
-                    return true;
-            }
+                if (ChordsConflict(existing, chord)) return true;
             return false;
         }
-
-        private static Modifiers SanitizeSuppressModifiers(Modifiers modifiers)
+        private static Modifiers SuppressModifiers(Modifiers modifiers)
         {
             var masked = modifiers & InputChord.ModifierMask;
             return masked == Modifiers.None ? Default.SuppressInsertConnectModifiers : masked;
         }
-
-        private static double SanitizeThreshold(double value, double fallback)
-        {
-            if (double.IsNaN(value) || double.IsInfinity(value) || value < 0.0)
-                return fallback;
-            return Math.Min(value, MaxThreshold);
-        }
-
-        private static Color SanitizeColor(Color value, Color fallback)
-        {
-            if (value.IsEmpty || value.A == 0)
-                return fallback;
-            return Color.FromArgb(255, value.R, value.G, value.B);
-        }
+        private static double Threshold(double value, double fallback)
+            => double.IsNaN(value) || double.IsInfinity(value) || value < 0.0 ? fallback : Math.Min(value, MaxThreshold);
+        private static Color ColorValue(Color value, Color fallback)
+            => value.IsEmpty || value.A == 0 ? fallback : Color.FromArgb(255, value.R, value.G, value.B);
     }
 }

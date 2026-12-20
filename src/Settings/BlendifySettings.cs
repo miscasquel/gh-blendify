@@ -1,258 +1,155 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 miscasquel
-
 using System;
+using System.Collections.Generic;
 using System.Drawing;
+using System.Globalization;
 using System.IO;
+using System.Text;
 using Grasshopper;
-using Grasshopper.Kernel;
-
 namespace Blendify
 {
-    /// <summary>
-    /// Process-wide Blendify preferences. Changes are applied live, persisted through the
-    /// versioned settings codec and broadcast to controls and overlays.
-    /// </summary>
+    /// <summary>Process-wide Blendify preferences with simple key=value persistence.</summary>
     internal static class BlendifySettings
     {
-        private const string SettingsFileName = "Blendify.preferences.xml";
-        private const string LegacyDatabaseName = "Blendify";
-
-        private static class SettingKeys
-        {
-            public const string Pan = "Keymap.Pan";
-            public const string Relay = "Keymap.Relay";
-            public const string Cut = "Keymap.Cut";
-            public const string SuppressInsertConnect = "Keymap.SuppressInsertConnect";
-            public const string AutoInsert = "Behaviour.AutoInsert";
-            public const string OpenSearchOnWireDrop = "Behaviour.OpenSearchOnWireDrop";
-            public const string AutoConnectCreatedComponent = "Behaviour.AutoConnectCreatedComponent";
-            public const string CompactProfiler = "Behaviour.CompactProfiler";
-            public const string ProfilerZero = "Profiler.ZeroMilliseconds";
-            public const string ProfilerFast = "Profiler.FastMilliseconds";
-            public const string ProfilerSlow = "Profiler.SlowMilliseconds";
-            public const string RelayStroke = "Colours.RelayStroke";
-            public const string CutStroke = "Colours.CutStroke";
-            public const string RelayHighlight = "Colours.RelayHighlight";
-            public const string CutHighlight = "Colours.CutHighlight";
-            public const string InsertHighlight = "Colours.InsertHighlight";
-            public const string ExactBoost = "Search.ExactBoost";
-            public const string CompatibleWeight = "Search.CompatibleWeight";
-            public const string FallbackWeight = "Search.FallbackWeight";
-            public const string AliasBoost = "Search.AliasBoost";
-            public const string CoreBoost = "Search.CoreBoost";
-        }
-
+        private const string FileName = "Blendify.preferences";
         private static BlendifyOptions _current = BlendifyOptions.Default;
-        private static string _settingsPath;
+        private static string _path;
         private static bool _loaded;
-
         public static BlendifyOptions Current => _current;
-
         public static string LastSaveError { get; private set; }
-
         public static event Action Changed;
-
         public static void Load()
         {
-            if (_loaded)
-                return;
+            if (_loaded) return;
             _loaded = true;
-            _settingsPath = TryGetSettingsPath();
-            if (_settingsPath != null
-                && BlendifySettingsCodec.TryLoad(_settingsPath, out var loaded, out _))
+            try
             {
-                _current = loaded;
-                return;
+                _path = Path.Combine(Folders.SettingsFolder, FileName);
+                _current = Parse(ReadValues(_path));
             }
-            _current = TryReadLegacySettings();
+            catch { _current = BlendifyOptions.Default; }
         }
-
         public static bool Update(BlendifyOptions options)
         {
             var normalized = (options ?? BlendifyOptions.Default).Normalize();
-            if (normalized == _current)
-                return true;
+            if (normalized == _current) return true;
             _current = normalized;
             bool saved = true;
-            try
-            {
-                Save();
-                LastSaveError = null;
-            }
-            catch (Exception ex)
-            {
-                saved = false;
-                LastSaveError = ex.Message;
-            }
+            try { Save(); LastSaveError = null; }
+            catch (Exception ex) { saved = false; LastSaveError = ex.Message; }
             RaiseChanged();
             return saved;
         }
-
         public static bool ResetAll() => Update(BlendifyOptions.Default);
-
-        private static string TryGetSettingsPath()
-        {
-            try
-            {
-                return Path.Combine(Folders.SettingsFolder, SettingsFileName);
-            }
-            catch
-            {
-                return null;
-            }
-        }
-
-        private static BlendifyOptions TryReadLegacySettings()
-        {
-            try
-            {
-                string legacyPath = Path.Combine(Folders.SettingsFolder, LegacyDatabaseName + ".xml");
-                if (!File.Exists(legacyPath))
-                    return BlendifyOptions.Default;
-                var server = new GH_SettingsServer(LegacyDatabaseName);
-                var options = ReadLegacy(server);
-                _settingsPath = _settingsPath ?? TryGetSettingsPath();
-                if (_settingsPath != null)
-                {
-                    try
-                    {
-                        BlendifySettingsCodec.Save(_settingsPath, options);
-                    }
-                    catch
-                    {
-                        // Migration write failure is reported on the next explicit change.
-                    }
-                }
-                return options;
-            }
-            catch
-            {
-                return BlendifyOptions.Default;
-            }
-        }
-
-        private static void Save()
-        {
-            _settingsPath = _settingsPath ?? TryGetSettingsPath();
-            BlendifySettingsCodec.Save(_settingsPath, _current);
-        }
-
         private static void RaiseChanged()
         {
             var handlers = Changed;
-            if (handlers == null)
-                return;
+            if (handlers == null) return;
             foreach (Action handler in handlers.GetInvocationList())
             {
-                try
-                {
-                    handler();
-                }
-                catch
-                {
-                    // A faulty listener must not prevent the remaining controls from refreshing.
-                }
+                try { handler(); }
+                catch { }
             }
         }
-
-        private static BlendifyOptions ReadLegacy(GH_SettingsServer server)
+        private static Dictionary<string, string> ReadValues(string path)
         {
-            var defaults = BlendifyOptions.Default;
-            var options = defaults with
+            var values = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            if (string.IsNullOrEmpty(path) || !File.Exists(path)) return values;
+            foreach (string line in File.ReadAllLines(path))
             {
-                PanChord = ReadChord(server, SettingKeys.Pan, defaults.PanChord),
-                RelayChord = ReadChord(server, SettingKeys.Relay, defaults.RelayChord),
-                CutChord = ReadChord(server, SettingKeys.Cut, defaults.CutChord),
-                SuppressInsertConnectModifiers = (Modifiers)ReadInt(
-                    server, SettingKeys.SuppressInsertConnect, (int)defaults.SuppressInsertConnectModifiers),
-                AutoInsertEnabled = ReadBool(server, SettingKeys.AutoInsert, defaults.AutoInsertEnabled),
-                OpenSearchOnWireDropEnabled = ReadBool(
-                    server, SettingKeys.OpenSearchOnWireDrop, defaults.OpenSearchOnWireDropEnabled),
-                AutoConnectCreatedComponent = ReadBool(
-                    server, SettingKeys.AutoConnectCreatedComponent, defaults.AutoConnectCreatedComponent),
-                CompactProfilerEnabled = ReadBool(
-                    server, SettingKeys.CompactProfiler, defaults.CompactProfilerEnabled),
-                ProfilerZeroMilliseconds = ReadDouble(
-                    server, SettingKeys.ProfilerZero, defaults.ProfilerZeroMilliseconds),
-                ProfilerFastMilliseconds = ReadDouble(
-                    server, SettingKeys.ProfilerFast, defaults.ProfilerFastMilliseconds),
-                ProfilerSlowMilliseconds = ReadDouble(
-                    server, SettingKeys.ProfilerSlow, defaults.ProfilerSlowMilliseconds),
-                RelayStrokeColor = ReadColor(server, SettingKeys.RelayStroke, defaults.RelayStrokeColor),
-                CutStrokeColor = ReadColor(server, SettingKeys.CutStroke, defaults.CutStrokeColor),
-                RelayHighlightColor = ReadColor(server, SettingKeys.RelayHighlight, defaults.RelayHighlightColor),
-                CutHighlightColor = ReadColor(server, SettingKeys.CutHighlight, defaults.CutHighlightColor),
-                InsertHighlightColor = ReadColor(server, SettingKeys.InsertHighlight, defaults.InsertHighlightColor),
+                int separator = line.IndexOf('=');
+                if (separator > 0) values[line.Substring(0, separator).Trim()] = line.Substring(separator + 1);
+            }
+            return values;
+        }
+        private static BlendifyOptions Parse(Dictionary<string, string> v)
+        {
+            var d = BlendifyOptions.Default;
+            return (new BlendifyOptions
+            {
+                PanChord = Chord(v, "keymap.pan", d.PanChord),
+                RelayChord = Chord(v, "keymap.relay", d.RelayChord),
+                CutChord = Chord(v, "keymap.cut", d.CutChord),
+                SuppressInsertConnectModifiers = (Modifiers)Int(v, "keymap.suppressInsertConnect", (int)d.SuppressInsertConnectModifiers),
+                AutoInsertEnabled = Bool(v, "behaviour.autoInsert", d.AutoInsertEnabled),
+                OpenSearchOnWireDropEnabled = Bool(v, "behaviour.openSearchOnWireDrop", d.OpenSearchOnWireDropEnabled),
+                AutoConnectCreatedComponent = Bool(v, "behaviour.autoConnectCreatedComponent", d.AutoConnectCreatedComponent),
+                CompactProfilerEnabled = Bool(v, "behaviour.compactProfiler", d.CompactProfilerEnabled),
+                ProfilerZeroMilliseconds = Double(v, "profiler.zero", d.ProfilerZeroMilliseconds),
+                ProfilerFastMilliseconds = Double(v, "profiler.fast", d.ProfilerFastMilliseconds),
+                ProfilerSlowMilliseconds = Double(v, "profiler.slow", d.ProfilerSlowMilliseconds),
+                RelayStrokeColor = ColorValue(v, "colour.relayStroke", d.RelayStrokeColor),
+                CutStrokeColor = ColorValue(v, "colour.cutStroke", d.CutStrokeColor),
+                RelayHighlightColor = ColorValue(v, "colour.relayHighlight", d.RelayHighlightColor),
+                CutHighlightColor = ColorValue(v, "colour.cutHighlight", d.CutHighlightColor),
+                InsertHighlightColor = ColorValue(v, "colour.insertHighlight", d.InsertHighlightColor),
                 Ranking = new SocketRankingWeights(
-                    ReadDouble(server, SettingKeys.ExactBoost, defaults.Ranking.ExactBoost),
-                    ReadDouble(server, SettingKeys.CompatibleWeight, defaults.Ranking.CompatibleWeight),
-                    ReadDouble(server, SettingKeys.FallbackWeight, defaults.Ranking.FallbackWeight),
-                    ReadDouble(server, SettingKeys.AliasBoost, defaults.Ranking.AliasBoost),
-                    ReadDouble(server, SettingKeys.CoreBoost, defaults.Ranking.CoreBoost)),
+                    Double(v, "search.exact", d.Ranking.ExactBoost),
+                    Double(v, "search.compatible", d.Ranking.CompatibleWeight),
+                    Double(v, "search.fallback", d.Ranking.FallbackWeight),
+                    Double(v, "search.alias", d.Ranking.AliasBoost),
+                    Double(v, "search.core", d.Ranking.CoreBoost)),
+            }).Normalize();
+        }
+        private static string Read(Dictionary<string, string> values, string key)
+            => values.TryGetValue(key, out string value) ? value : null;
+        private static InputChord Chord(Dictionary<string, string> v, string key, InputChord fallback)
+            => InputChord.TryParse(Read(v, key), out var chord) ? chord : fallback;
+        private static bool Bool(Dictionary<string, string> v, string key, bool fallback)
+            => bool.TryParse(Read(v, key), out bool value) ? value : fallback;
+        private static int Int(Dictionary<string, string> v, string key, int fallback)
+            => int.TryParse(Read(v, key), NumberStyles.Integer, CultureInfo.InvariantCulture, out int value) ? value : fallback;
+        private static double Double(Dictionary<string, string> v, string key, double fallback)
+            => double.TryParse(Read(v, key), NumberStyles.Float, CultureInfo.InvariantCulture, out double value) ? value : fallback;
+        private static Color ColorValue(Dictionary<string, string> v, string key, Color fallback)
+            => int.TryParse(Read(v, key), NumberStyles.HexNumber, CultureInfo.InvariantCulture, out int argb)
+                ? Color.FromArgb(argb) : fallback;
+        private static void Save()
+        {
+            if (string.IsNullOrEmpty(_path)) _path = Path.Combine(Folders.SettingsFolder, FileName);
+            string directory = Path.GetDirectoryName(_path);
+            if (!string.IsNullOrEmpty(directory)) Directory.CreateDirectory(directory);
+            var o = _current;
+            string[] lines =
+            {
+                "version=1",
+                "keymap.pan=" + o.PanChord,
+                "keymap.relay=" + o.RelayChord,
+                "keymap.cut=" + o.CutChord,
+                "keymap.suppressInsertConnect=" + (int)o.SuppressInsertConnectModifiers,
+                "behaviour.autoInsert=" + o.AutoInsertEnabled,
+                "behaviour.openSearchOnWireDrop=" + o.OpenSearchOnWireDropEnabled,
+                "behaviour.autoConnectCreatedComponent=" + o.AutoConnectCreatedComponent,
+                "behaviour.compactProfiler=" + o.CompactProfilerEnabled,
+                "profiler.zero=" + F(o.ProfilerZeroMilliseconds),
+                "profiler.fast=" + F(o.ProfilerFastMilliseconds),
+                "profiler.slow=" + F(o.ProfilerSlowMilliseconds),
+                "colour.relayStroke=" + Hex(o.RelayStrokeColor),
+                "colour.cutStroke=" + Hex(o.CutStrokeColor),
+                "colour.relayHighlight=" + Hex(o.RelayHighlightColor),
+                "colour.cutHighlight=" + Hex(o.CutHighlightColor),
+                "colour.insertHighlight=" + Hex(o.InsertHighlightColor),
+                "search.exact=" + F(o.Ranking.ExactBoost),
+                "search.compatible=" + F(o.Ranking.CompatibleWeight),
+                "search.fallback=" + F(o.Ranking.FallbackWeight),
+                "search.alias=" + F(o.Ranking.AliasBoost),
+                "search.core=" + F(o.Ranking.CoreBoost),
             };
-            return options.Normalize();
-        }
-
-        private static InputChord ReadChord(GH_SettingsServer server, string key, InputChord fallback)
-        {
+            string temporary = _path + ".tmp";
             try
             {
-                string stored = server.GetValue(key, fallback.ToString());
-                return InputChord.TryParse(stored, out var chord) ? chord : fallback;
+                File.WriteAllText(temporary, string.Join(Environment.NewLine, lines), new UTF8Encoding(false));
+                File.Move(temporary, _path, true);
             }
             catch
             {
-                return fallback;
+                try { if (File.Exists(temporary)) File.Delete(temporary); }
+                catch { }
+                throw;
             }
         }
-
-        private static bool ReadBool(GH_SettingsServer server, string key, bool fallback)
-        {
-            try
-            {
-                return server.GetValue(key, fallback);
-            }
-            catch
-            {
-                return fallback;
-            }
-        }
-
-        private static int ReadInt(GH_SettingsServer server, string key, int fallback)
-        {
-            try
-            {
-                return server.GetValue(key, fallback);
-            }
-            catch
-            {
-                return fallback;
-            }
-        }
-
-        private static double ReadDouble(GH_SettingsServer server, string key, double fallback)
-        {
-            try
-            {
-                return server.GetValue(key, fallback);
-            }
-            catch
-            {
-                return fallback;
-            }
-        }
-
-        private static Color ReadColor(GH_SettingsServer server, string key, Color fallback)
-        {
-            try
-            {
-                return server.GetValue(key, fallback);
-            }
-            catch
-            {
-                return fallback;
-            }
-        }
+        private static string F(double value) => value.ToString("R", CultureInfo.InvariantCulture);
+        private static string Hex(Color color) => color.ToArgb().ToString("X8", CultureInfo.InvariantCulture);
     }
 }
