@@ -126,9 +126,8 @@ namespace Blendify
                 int available = Math.Max(160, ClientSize.Width - Padding.Horizontal);
                 foreach (var entry in _wrappable)
                 {
-                    int width = Math.Max(
-                        80,
-                        (int)Math.Round(available * entry.Weight) - entry.Control.Margin.Horizontal);
+                    int width = SettingsLayout.WrapWidth(
+                        available, entry.Weight, entry.Control.Margin.Horizontal);
                     var maximum = new Size(width, 0);
                     if (entry.Control.MaximumSize != maximum)
                         entry.Control.MaximumSize = maximum;

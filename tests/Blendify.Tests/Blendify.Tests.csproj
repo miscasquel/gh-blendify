@@ -16,6 +16,7 @@
     <Compile Include="OptionsTests.cs" />
     <Compile Include="CaptureControllerTests.cs" />
     <Compile Include="PersistenceTests.cs" />
+    <Compile Include="LayoutTests.cs" />
     <Compile Include="../../src/WireGeometry.cs" Link="WireGeometry.cs" />
     <Compile Include="../../src/SocketMatching.cs" Link="SocketMatching.cs" />
     <Compile Include="../../src/Settings/BlendifyOptions.cs" Link="BlendifyOptions.cs" />
@@ -24,6 +25,7 @@
     <Compile Include="../../src/Settings/ChordRecorder.cs" Link="ChordRecorder.cs" />
     <Compile Include="../../src/Settings/KeyCaptureController.cs" Link="KeyCaptureController.cs" />
     <Compile Include="../../src/Settings/BlendifySettingsCodec.cs" Link="BlendifySettingsCodec.cs" />
+    <Compile Include="../../src/Settings/SettingsLayout.cs" Link="SettingsLayout.cs" />
     <Compile Include="../../src/Settings/VanillaMappings.cs" Link="VanillaMappings.cs" />
   </ItemGroup>
 

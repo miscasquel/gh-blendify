@@ -187,6 +187,7 @@ src/
     InputMapping.cs            WinForms and physical input-state mapping
     SettingsCategory.cs        native Grasshopper Settings category and frontends
     SettingsUi.cs              shared settings control layout/live-update plumbing
+    SettingsLayout.cs          pure wrap-width math for responsive settings layout
     KeymapSettingsControl.cs   gesture bindings and suppress-auto-connect modifier
     KeyCaptureController.cs    testable key/mouse chord capture state machine
     CaptureSurfaceControl.cs   focusable status surface used while recording a binding
