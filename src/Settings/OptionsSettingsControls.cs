@@ -8,7 +8,7 @@ using System.Windows.Forms;
 
 namespace Blendify
 {
-    internal enum SettingsSection { Behaviour, Colours, Profiler, Search, Vanilla }
+    internal enum SettingsSection { Behaviour, Colours, Profiler, Search }
 
     /// <summary>Generic settings panel configured per section.</summary>
     internal sealed class OptionsSettingsControl : SettingsControlBase
@@ -19,29 +19,17 @@ namespace Blendify
             new List<(Button, Func<BlendifyOptions, Color>)>();
         private readonly List<(NumericUpDown Box, Func<BlendifyOptions, double> Get)> _numbers =
             new List<(NumericUpDown, Func<BlendifyOptions, double>)>();
-        private readonly Font _boldFont;
-
-        public OptionsSettingsControl(SettingsSection section) : base(section != SettingsSection.Vanilla)
+        public OptionsSettingsControl(SettingsSection section)
         {
-            if (section == SettingsSection.Vanilla) _boldFont = new Font(Font, FontStyle.Bold);
             var table = CreateTable(2);
-            if (section == SettingsSection.Vanilla)
-            {
-                table.ColumnStyles[0] = new ColumnStyle(SizeType.Percent, 45f);
-                table.ColumnStyles[1] = new ColumnStyle(SizeType.Percent, 55f);
-            }
-            else
-            {
-                table.ColumnStyles[0] = new ColumnStyle(SizeType.AutoSize);
-                table.ColumnStyles[1] = new ColumnStyle(SizeType.Percent, 100f);
-            }
+            table.ColumnStyles[0] = new ColumnStyle(SizeType.AutoSize);
+            table.ColumnStyles[1] = new ColumnStyle(SizeType.Percent, 100f);
             switch (section)
             {
                 case SettingsSection.Behaviour: BuildBehaviour(table); break;
                 case SettingsSection.Colours: BuildColours(table); break;
                 case SettingsSection.Profiler: BuildProfiler(table); break;
                 case SettingsSection.Search: BuildSearch(table); break;
-                case SettingsSection.Vanilla: BuildVanilla(table); break;
             }
             FinishLayout(table);
             RefreshFromSettings();
@@ -121,27 +109,6 @@ namespace Blendify
                 () => Apply(o => o with { Ranking = SocketRankingWeights.Default }));
         }
 
-        private void BuildVanilla(TableLayoutPanel table)
-        {
-            int row = AddInfo(table, 0,
-                "Grasshopper's built-in canvas controls and current menu shortcuts, read from "
-                + "the active editor, listed only for reference so overlaps are easy to spot. "
-                + "These are not Blendify bindings and Blendify cannot remap them; an "
-                + "overlapping binding takes over that input while its gesture is active.");
-            row = AddVanillaSection(table, row, "Stock canvas controls", VanillaMappings.CanvasControls);
-            var shortcuts = GrasshopperMenuShortcuts.GetCurrent();
-            if (shortcuts.Count > 0)
-            {
-                AddVanillaSection(table, row, "Current Grasshopper menu shortcuts", shortcuts);
-            }
-            else
-            {
-                var unavailable = WrapLabel(
-                    "Grasshopper menu shortcuts are unavailable while no editor is active.", 10, 2);
-                AddSpan(table, row, unavailable, 2);
-            }
-        }
-
         private int AddInfo(TableLayoutPanel table, int row, string text)
         {
             AddSpan(table, row, InfoLabel(text), 2);
@@ -206,27 +173,6 @@ namespace Blendify
 
         private static void AddReset(TableLayoutPanel table, int row, string text, Action reset)
             => AddResetButton(table, row, text, reset, 2);
-
-        private int AddVanillaSection(
-            TableLayoutPanel table, int row, string title, IReadOnlyList<VanillaMapping> mappings)
-        {
-            var header = new Label { AutoSize = true, Font = _boldFont, Margin = new Padding(0, 10, 0, 3), Text = title };
-            AddSpan(table, row++, header, 2);
-            foreach (var mapping in mappings)
-            {
-                var input = WrapLabel(mapping.Input, 2, 2);
-                input.Margin = new Padding(0, 2, 8, 2);
-                var action = WrapLabel(mapping.Action, 2, 2);
-                AddRow(table, row++, input, action);
-            }
-            return row;
-        }
-
-        protected override void Dispose(bool disposing)
-        {
-            if (disposing) _boldFont?.Dispose();
-            base.Dispose(disposing);
-        }
 
         private void ResetAll()
         {

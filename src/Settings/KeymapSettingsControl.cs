@@ -260,13 +260,7 @@ namespace Blendify
                 return;
             }
             Apply(o => o.WithChord(action, chord));
-            string message = BlendifyOptions.ActionName(action) + " bound to " + InputMapping.Describe(chord) + ".";
-            string canvas = VanillaMappings.FindOverlap(chord, VanillaMappings.CanvasControls);
-            string menu = VanillaMappings.FindOverlap(chord, GrasshopperMenuShortcuts.GetCurrent());
-            string overlap = string.IsNullOrEmpty(canvas) ? menu
-                : string.IsNullOrEmpty(menu) ? canvas : canvas + "; " + menu;
-            if (!string.IsNullOrEmpty(overlap)) message += " Overlaps vanilla Grasshopper: " + overlap + ".";
-            SetStatus(message, false);
+            SetStatus(BlendifyOptions.ActionName(action) + " bound to " + InputMapping.Describe(chord) + ".", false);
         }
 
         private void SetStatus(string text, bool error) => _surface.SetMessage(text, error);

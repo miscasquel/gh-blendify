@@ -42,13 +42,6 @@ namespace Blendify
             return modifiers;
         }
 
-        public static InputChord? ShortcutChord(Keys keys)
-        {
-            Keys key = keys & Keys.KeyCode;
-            if (key == Keys.None) return null;
-            return InputChord.Create(GestureButton.None, ToModifiers(keys), new[] { (int)key });
-        }
-
         public static string Describe(InputChord chord)
         {
             if (!chord.IsBound) return "Unbound";

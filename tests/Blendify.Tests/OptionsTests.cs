@@ -17,7 +17,6 @@ namespace Blendify.Tests
             tests.Add(("input chord matching and conflicts", ChordMatching));
             tests.Add(("options normalisation", Normalization));
             tests.Add(("suppress insert-connect modifier", SuppressModifier));
-            tests.Add(("vanilla Grasshopper overlap lookup", VanillaOverlap));
             tests.Add(("keymap defaults and action metadata", Defaults));
         }
         private static bool KeyKDown(int virtualKey) => virtualKey == KeyK;
@@ -283,33 +282,6 @@ namespace Blendify.Tests
             var combo = options with { SuppressInsertConnectModifiers = Modifiers.Control | Modifiers.Shift };
             Assert.True(!combo.IsInsertConnectSuppressed(Modifiers.Control), "all required needed");
             Assert.True(combo.IsInsertConnectSuppressed(Modifiers.Control | Modifiers.Shift | Modifiers.Alt), "all held");
-        }
-        private static void VanillaOverlap()
-        {
-            var canvas = VanillaMappings.CanvasControls;
-            Assert.True(
-                VanillaMappings.FindOverlap(new InputChord(GestureButton.Middle, Modifiers.None), canvas)
-                    ?.Contains("Radial menu") == true,
-                "middle overlaps radial menu");
-            Assert.True(
-                VanillaMappings.FindOverlap(new InputChord(GestureButton.Right, Modifiers.Control), canvas)
-                    ?.Contains("Zoom canvas") == true,
-                "ctrl+rmb overlaps zoom");
-            Assert.True(
-                VanillaMappings.FindOverlap(new InputChord(GestureButton.Left, Modifiers.None), canvas)
-                    ?.Contains("Select") == true,
-                "left overlaps selection");
-            Assert.True(
-                VanillaMappings.FindOverlap(new InputChord(GestureButton.Left, Modifiers.Alt), canvas) == null,
-                "unused chord no overlap");
-            var saveChord = InputChord.Create(GestureButton.None, Modifiers.Control, new[] { 0x53 });
-            var menu = new[]
-            {
-                new VanillaMapping("Ctrl+S", "File → Save Document", new[] { saveChord }),
-            };
-            Assert.True(
-                VanillaMappings.FindOverlap(saveChord, menu)?.Contains("Save Document") == true,
-                "provided menu shortcut overlaps");
         }
         private static void Defaults()
         {

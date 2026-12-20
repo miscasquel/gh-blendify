@@ -22,7 +22,6 @@
     <Compile Include="../../src/Settings/InputChord.cs" Link="InputChord.cs" />
     <Compile Include="../../src/Settings/CaptureSession.cs" Link="CaptureSession.cs" />
     <Compile Include="../../src/Settings/SettingsStore.cs" Link="SettingsStore.cs" />
-    <Compile Include="../../src/Settings/VanillaMappings.cs" Link="VanillaMappings.cs" />
   </ItemGroup>
 
 </Project>

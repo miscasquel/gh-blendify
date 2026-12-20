@@ -53,11 +53,4 @@ namespace Blendify
         public override IEnumerable<string> Keywords => new[] { "Blendify", "Search", "Ranking", "Weights" };
         public override Control SettingsUI() => new OptionsSettingsControl(SettingsSection.Search);
     }
-
-    public sealed class BlendifyVanillaFrontend : BlendifyFrontendBase
-    {
-        public override string Name => "Vanilla Grasshopper";
-        public override IEnumerable<string> Keywords => new[] { "Blendify", "Grasshopper", "Vanilla", "Overlap" };
-        public override Control SettingsUI() => new OptionsSettingsControl(SettingsSection.Vanilla);
-    }
 }

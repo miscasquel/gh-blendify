@@ -36,16 +36,8 @@ ranking weights. Changes apply immediately and are stored in Grasshopper's setti
   When several bindings could match, the one requiring more keyboard keys wins; equally
   specific overlapping bindings are rejected. Binding a mouse button that Grasshopper
   normally uses replaces that stock input while the chord is active, and *Clear* returns
-  it to Grasshopper. Binding status flags overlaps with stock Grasshopper inputs. The
-  suppress-auto-connect setting (default `Alt`) is modifier-only and configurable from the
-  `Ctrl`/`Shift`/`Alt` checkboxes.
-- **Vanilla Grasshopper**: reference list of Grasshopper's built-in canvas controls and
-  current menu shortcuts read from the active editor, so overlaps with custom Blendify
-  bindings are easy to spot. These are Grasshopper's own behaviours and shortcuts, not
-  Blendify bindings; Blendify cannot remap them. An overlapping Blendify binding takes
-  over that input while its gesture is active.
-- **Colours**: separate colours for the relay sweep trail, relay wire highlight, cut sweep
-  trail, cut wire highlight and node-insertion wire highlight.
+  it to Grasshopper. The suppress-auto-connect setting (default `Alt`) is modifier-only
+  and configurable from the `Ctrl`/`Shift`/`Alt` checkboxes.
 - **Profiler**: neutral, fast and slow thresholds (in ms) for the compact labels; defaults
   are `0.05`, `5` and `50`.
 - **Search ranking**: multipliers for exact types, compatible types, incompatible fallback
@@ -187,9 +179,7 @@ src/
     SettingsUi.cs              shared settings base, layout and live-update plumbing
     CaptureSession.cs          pure capture event forwarding and completion state
     KeymapSettingsControl.cs   gesture bindings, capture surface and suppress modifier
-    OptionsSettingsControls.cs behaviour, colour, profiler, search and vanilla panels
-    VanillaMappings.cs         stock canvas controls and overlap lookup
-    GrasshopperMenuShortcuts.cs live menu-shortcut reader for overlap reference
+    OptionsSettingsControls.cs behaviour, colour, profiler and search panels
   Interactions/
     IGestureInteraction.cs     shared marker for keymap-started interactions
     PanInteraction.cs          configurable mouse-chord pan
