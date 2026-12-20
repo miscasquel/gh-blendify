@@ -21,7 +21,6 @@ namespace Blendify
             if (!string.IsNullOrEmpty(directory)) Directory.CreateDirectory(directory);
             string[] lines =
             {
-                "version=1",
                 "keymap.pan=" + o.PanChord,
                 "keymap.relay=" + o.RelayChord,
                 "keymap.cut=" + o.CutChord,
