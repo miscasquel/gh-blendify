@@ -17,6 +17,7 @@ namespace Blendify.Tests
         {
             tests.Add(("settings store round-trip and overwrite", RoundTrip));
             tests.Add(("settings store tolerant fields", TolerantFields));
+            tests.Add(("settings store reports write failure", WriteFailure));
         }
 
         private static BlendifyOptions Custom() => (BlendifyOptions.Default with
@@ -53,6 +54,25 @@ namespace Blendify.Tests
                 var changed = (options with { ProfilerSlowMilliseconds = 90.0 }).Normalize();
                 SettingsStore.Save(path, changed);
                 Assert.True(SettingsStore.Load(path) == changed, "overwrite held");
+            }
+            finally
+            {
+                if (Directory.Exists(dir)) Directory.Delete(dir, true);
+            }
+        }
+
+        private static void WriteFailure()
+        {
+            string dir = Path.Combine(Path.GetTempPath(), "blendify-store-" + Guid.NewGuid().ToString("N"));
+            string blocker = Path.Combine(dir, "blocker");
+            try
+            {
+                Directory.CreateDirectory(dir);
+                File.WriteAllText(blocker, "x");
+                bool threw = false;
+                try { SettingsStore.Save(Path.Combine(blocker, "prefs"), BlendifyOptions.Default); }
+                catch { threw = true; }
+                Assert.True(threw, "write failure surfaces as exception");
             }
             finally
             {

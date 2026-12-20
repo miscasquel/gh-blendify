@@ -16,6 +16,7 @@ namespace Blendify.Tests
             tests.Add(("capture session forwards surface events", Forwarding));
             tests.Add(("capture session cancel and completion", CancelAndComplete));
             tests.Add(("capture session simultaneous and sequential inputs", Inputs));
+            tests.Add(("capture session interruption ignores further input", Interruption));
         }
 
         private static void Forwarding()
@@ -40,6 +41,17 @@ namespace Blendify.Tests
             Assert.True(session.IsComplete, "release completes session");
         }
 
+
+        private static void Interruption()
+        {
+            var session = new CaptureSession(() => Modifiers.None);
+            session.Begin();
+            Assert.True(!session.Interrupted(true), "healthy surface keeps capture");
+            Assert.True(session.Interrupted(false), "unhealthy surface interrupts");
+            Assert.True(!session.IsCapturing, "interrupted session stops capturing");
+            Assert.True(!session.KeyDown(KeyK), "interrupted session ignores input");
+            Assert.True(!session.Interrupted(false), "second interruption ignored");
+        }
 
         private static void Inputs()
         {

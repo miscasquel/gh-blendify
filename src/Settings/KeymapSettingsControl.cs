@@ -80,8 +80,8 @@ namespace Blendify
             _surface.KeyPress += (s, e) => { if (_capturing != null) e.Handled = true; };
             _surface.MouseDown += (s, e) => HandleMouse(e.Button, true);
             _surface.MouseUp += (s, e) => HandleMouse(e.Button, false);
-            _surface.MouseCaptureChanged += (s, e) => { if (_capturing != null && !_surface.IsHealthy) CancelCapture(Interrupted); };
-            _surface.LostFocus += (s, e) => { if (_capturing != null && !_surface.IsHealthy) CancelCapture(Interrupted); };
+            _surface.MouseCaptureChanged += (s, e) => InterruptIfUnhealthy();
+            _surface.LostFocus += (s, e) => InterruptIfUnhealthy();
             _timer.Tick += (s, e) => Tick();
             RefreshFromSettings();
         }
@@ -195,6 +195,12 @@ namespace Blendify
         }
 
         private void OnFormDeactivate(object sender, EventArgs e) => CancelCapture();
+
+        private void InterruptIfUnhealthy()
+        {
+            if (_capturing != null && _session != null && _session.Interrupted(_surface.IsHealthy))
+                CancelCapture(Interrupted);
+        }
         private void OnKeyDown(object sender, KeyEventArgs e)
         {
             if (_capturing == null) return;
@@ -226,7 +232,7 @@ namespace Blendify
         private void Tick()
         {
             if (_capturing == null) return;
-            if (!_surface.IsHealthy) { CancelCapture(Interrupted); return; }
+            if (_session.Interrupted(_surface.IsHealthy)) { CancelCapture(Interrupted); return; }
             _session.Tick();
             AfterInput();
         }

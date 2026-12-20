@@ -70,6 +70,13 @@ namespace Blendify
 
         public void Cancel() => IsCapturing = false;
 
+        public bool Interrupted(bool surfaceHealthy)
+        {
+            if (!IsCapturing || surfaceHealthy) return false;
+            IsCapturing = false;
+            return true;
+        }
+
         private bool Forward(Action action)
         {
             if (!IsCapturing) return false;

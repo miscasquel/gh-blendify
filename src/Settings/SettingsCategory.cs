@@ -23,14 +23,14 @@ namespace Blendify
     {
         public override string Name => "Behaviour";
         public override IEnumerable<string> Keywords => new[] { "Blendify", "Behaviour", "Search", "Profiler" };
-        public override Control SettingsUI() => new BehaviourSettingsControl();
+        public override Control SettingsUI() => new OptionsSettingsControl(SettingsSection.Behaviour);
     }
 
     public sealed class BlendifyColoursFrontend : BlendifyFrontendBase
     {
         public override string Name => "Colours";
         public override IEnumerable<string> Keywords => new[] { "Blendify", "Colour", "Highlight", "Relay", "Cut" };
-        public override Control SettingsUI() => new ColourSettingsControl();
+        public override Control SettingsUI() => new OptionsSettingsControl(SettingsSection.Colours);
     }
 
     public sealed class BlendifyKeymapFrontend : BlendifyFrontendBase
@@ -44,20 +44,20 @@ namespace Blendify
     {
         public override string Name => "Profiler";
         public override IEnumerable<string> Keywords => new[] { "Blendify", "Profiler", "Timing", "Threshold" };
-        public override Control SettingsUI() => new ProfilerSettingsControl();
+        public override Control SettingsUI() => new OptionsSettingsControl(SettingsSection.Profiler);
     }
 
     public sealed class BlendifySearchFrontend : BlendifyFrontendBase
     {
         public override string Name => "Search ranking";
         public override IEnumerable<string> Keywords => new[] { "Blendify", "Search", "Ranking", "Weights" };
-        public override Control SettingsUI() => new SearchRankingSettingsControl();
+        public override Control SettingsUI() => new OptionsSettingsControl(SettingsSection.Search);
     }
 
     public sealed class BlendifyVanillaFrontend : BlendifyFrontendBase
     {
         public override string Name => "Vanilla Grasshopper";
         public override IEnumerable<string> Keywords => new[] { "Blendify", "Grasshopper", "Vanilla", "Overlap" };
-        public override Control SettingsUI() => new VanillaSettingsControl();
+        public override Control SettingsUI() => new OptionsSettingsControl(SettingsSection.Vanilla);
     }
 }
