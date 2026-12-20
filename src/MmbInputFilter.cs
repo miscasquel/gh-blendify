@@ -41,7 +41,8 @@ namespace Blendify
                 return false;
 
             var modifiers = InputMapping.ToModifiers(Control.ModifierKeys);
-            if (!BlendifySettings.Current.TryMatchChord(GestureButton.Middle, modifiers, out var action))
+            if (!BlendifySettings.Current.TryMatchChord(
+                GestureButton.Middle, modifiers, InputMapping.IsKeyDown, out var action))
                 return false;
 
             var state = CanvasHooks.GetState(canvas);

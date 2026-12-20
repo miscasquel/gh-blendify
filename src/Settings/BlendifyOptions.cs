@@ -4,7 +4,7 @@
 using System;
 using System.Collections.Generic;
 using System.Drawing;
-using System.Text;
+using System.Globalization;
 
 namespace Blendify
 {
@@ -32,51 +32,271 @@ namespace Blendify
         CutWires,
     }
 
-    /// <summary>A mouse button plus the exact modifier keys held with it.</summary>
-    internal readonly record struct MouseChord(GestureButton Button, Modifiers Modifiers)
+    /// <summary>Virtual-key tokens used to persist and display keyboard inputs.</summary>
+    internal static class ChordKeys
+    {
+        private static readonly Dictionary<string, int> NamedKeys = CreateNamedKeys();
+        private static readonly Dictionary<int, string> NamesByCode = CreateReverseNames();
+
+        public static string[] Split(string keyTokens)
+            => string.IsNullOrEmpty(keyTokens) ? Array.Empty<string>() : keyTokens.Split('+');
+
+        public static bool IsModifierKey(int virtualKey)
+        {
+            switch (virtualKey)
+            {
+                case 0x10: // Shift
+                case 0x11: // Control
+                case 0x12: // Alt
+                case 0x5B: // Left Windows
+                case 0x5C: // Right Windows
+                case 0xA0: // Left Shift
+                case 0xA1: // Right Shift
+                case 0xA2: // Left Control
+                case 0xA3: // Right Control
+                case 0xA4: // Left Alt
+                case 0xA5: // Right Alt
+                    return true;
+                default:
+                    return false;
+            }
+        }
+
+        public static bool IsValidKey(int virtualKey)
+            => virtualKey > 0 && virtualKey < 255 && !IsModifierKey(virtualKey);
+
+        public static bool TryParse(string token, out int virtualKey)
+        {
+            virtualKey = 0;
+            if (string.IsNullOrWhiteSpace(token))
+                return false;
+            token = token.Trim();
+            if (NamedKeys.TryGetValue(token, out virtualKey))
+                return true;
+
+            if (token.Length == 1)
+            {
+                char c = char.ToUpperInvariant(token[0]);
+                if (c >= 'A' && c <= 'Z')
+                {
+                    virtualKey = c;
+                    return true;
+                }
+                if (c >= '0' && c <= '9')
+                {
+                    virtualKey = 0x30 + (c - '0');
+                    return true;
+                }
+            }
+
+            if ((token[0] == 'F' || token[0] == 'f')
+                && int.TryParse(token.Substring(1), NumberStyles.None, CultureInfo.InvariantCulture, out int function)
+                && function >= 1 && function <= 24)
+            {
+                virtualKey = 0x70 + function - 1;
+                return true;
+            }
+
+            if (token.StartsWith("VK", StringComparison.OrdinalIgnoreCase)
+                && int.TryParse(token.Substring(2), NumberStyles.None, CultureInfo.InvariantCulture, out int code)
+                && IsValidKey(code))
+            {
+                virtualKey = code;
+                return true;
+            }
+            return false;
+        }
+
+        public static string Token(int virtualKey)
+        {
+            if (virtualKey >= 'A' && virtualKey <= 'Z')
+                return ((char)virtualKey).ToString();
+            if (virtualKey >= 0x30 && virtualKey <= 0x39)
+                return ((char)virtualKey).ToString();
+            if (virtualKey >= 0x70 && virtualKey <= 0x87)
+                return "F" + (virtualKey - 0x70 + 1).ToString(CultureInfo.InvariantCulture);
+            if (NamesByCode.TryGetValue(virtualKey, out string name))
+                return name;
+            return "VK" + virtualKey.ToString(CultureInfo.InvariantCulture);
+        }
+
+        public static string Canonical(IEnumerable<int> virtualKeys)
+        {
+            if (virtualKeys == null)
+                return string.Empty;
+            var codes = new List<int>();
+            foreach (int virtualKey in virtualKeys)
+            {
+                if (IsValidKey(virtualKey) && !codes.Contains(virtualKey))
+                    codes.Add(virtualKey);
+            }
+            if (codes.Count == 0)
+                return string.Empty;
+            codes.Sort();
+            var tokens = new List<string>(codes.Count);
+            foreach (int virtualKey in codes)
+                tokens.Add(Token(virtualKey));
+            return string.Join("+", tokens);
+        }
+
+        private static Dictionary<string, int> CreateNamedKeys()
+        {
+            var names = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase)
+            {
+                ["Backspace"] = 0x08,
+                ["Tab"] = 0x09,
+                ["Enter"] = 0x0D,
+                ["Pause"] = 0x13,
+                ["CapsLock"] = 0x14,
+                ["Escape"] = 0x1B,
+                ["Space"] = 0x20,
+                ["PageUp"] = 0x21,
+                ["PageDown"] = 0x22,
+                ["End"] = 0x23,
+                ["Home"] = 0x24,
+                ["LeftArrow"] = 0x25,
+                ["UpArrow"] = 0x26,
+                ["RightArrow"] = 0x27,
+                ["DownArrow"] = 0x28,
+                ["PrintScreen"] = 0x2C,
+                ["Insert"] = 0x2D,
+                ["Delete"] = 0x2E,
+                ["Multiply"] = 0x6A,
+                ["Add"] = 0x6B,
+                ["Separator"] = 0x6C,
+                ["Subtract"] = 0x6D,
+                ["Decimal"] = 0x6E,
+                ["Divide"] = 0x6F,
+                ["NumLock"] = 0x90,
+                ["ScrollLock"] = 0x91,
+                ["Semicolon"] = 0xBA,
+                ["Equals"] = 0xBB,
+                ["Comma"] = 0xBC,
+                ["Minus"] = 0xBD,
+                ["Period"] = 0xBE,
+                ["Slash"] = 0xBF,
+                ["Tilde"] = 0xC0,
+                ["LeftBracket"] = 0xDB,
+                ["Backslash"] = 0xDC,
+                ["RightBracket"] = 0xDD,
+                ["Quote"] = 0xDE,
+            };
+            for (int i = 0; i <= 9; i++)
+                names["Numpad" + i] = 0x60 + i;
+            return names;
+        }
+
+        private static Dictionary<int, string> CreateReverseNames()
+        {
+            var result = new Dictionary<int, string>();
+            foreach (var pair in NamedKeys)
+            {
+                if (!result.ContainsKey(pair.Value))
+                    result[pair.Value] = pair.Key;
+            }
+            return result;
+        }
+    }
+
+    /// <summary>
+    /// A binding made of optional modifiers, any number of keyboard keys and one optional
+    /// mouse button. Keyboard-only bindings act while the chord is held during a left drag.
+    /// </summary>
+    internal readonly record struct InputChord
     {
         internal const Modifiers ModifierMask = Modifiers.Control | Modifiers.Shift | Modifiers.Alt;
 
-        public static MouseChord Unbound => new MouseChord(GestureButton.None, Modifiers.None);
+        public GestureButton Button { get; init; }
 
-        public bool IsBound => Button != GestureButton.None;
+        public Modifiers Modifiers { get; init; }
 
-        public bool Matches(GestureButton button, Modifiers modifiers)
-            => IsBound && Button == button && Modifiers == (modifiers & ModifierMask);
+        public string KeyTokens { get; init; }
 
-        /// <summary>Whether this chord can be assigned without displacing stock canvas input.</summary>
+        public InputChord(GestureButton button, Modifiers modifiers)
+            : this(button, modifiers, string.Empty)
+        {
+        }
+
+        private InputChord(GestureButton button, Modifiers modifiers, string keyTokens)
+        {
+            Button = button;
+            Modifiers = modifiers & ModifierMask;
+            KeyTokens = keyTokens ?? string.Empty;
+        }
+
+        public static InputChord Unbound => new InputChord(GestureButton.None, Modifiers.None);
+
+        public static InputChord Create(GestureButton button, Modifiers modifiers, IEnumerable<int> virtualKeys)
+            => new InputChord(button, modifiers, ChordKeys.Canonical(virtualKeys));
+
+        public bool IsBound => Button != GestureButton.None || !string.IsNullOrEmpty(KeyTokens);
+
+        public bool HasKeys => !string.IsNullOrEmpty(KeyTokens);
+
+        public bool Matches(GestureButton button, Modifiers modifiers, Func<int, bool> isKeyDown)
+        {
+            if (!IsBound || Modifiers != (modifiers & ModifierMask))
+                return false;
+            bool sawKey = false;
+            foreach (string token in ChordKeys.Split(KeyTokens))
+            {
+                sawKey = true;
+                if (!ChordKeys.TryParse(token, out int virtualKey)
+                    || !ChordKeys.IsValidKey(virtualKey)
+                    || isKeyDown == null
+                    || !isKeyDown(virtualKey))
+                    return false;
+            }
+            if (Button != GestureButton.None)
+                return Button == button;
+            return sawKey && button == GestureButton.Left;
+        }
+
+        /// <summary>Whether this chord is a valid binding for a canvas gesture.</summary>
         public bool TryValidate(out string error)
         {
             error = null;
-            if (!IsBound)
-            {
-                if (Modifiers != Modifiers.None)
-                {
-                    error = "An unbound gesture cannot have modifiers.";
-                    return false;
-                }
-                return true;
-            }
             if (Modifiers != (Modifiers & ModifierMask))
             {
                 error = "Unsupported modifier key.";
                 return false;
             }
-            switch (Button)
+
+            bool sawKey = false;
+            foreach (string token in ChordKeys.Split(KeyTokens))
             {
-                case GestureButton.Left:
-                    error = "Left mouse is reserved for selection, wire dragging and node insertion.";
+                sawKey = true;
+                if (!ChordKeys.TryParse(token, out int virtualKey) || !ChordKeys.IsValidKey(virtualKey))
+                {
+                    error = "Unsupported key: " + token + ".";
                     return false;
-                case GestureButton.Right when Modifiers == Modifiers.None:
-                    error = "Right click without modifiers is reserved for Grasshopper's context menu.";
-                    return false;
-                case GestureButton.Middle:
-                case GestureButton.Right:
-                    return true;
-                default:
-                    error = "Unsupported mouse button.";
-                    return false;
+                }
             }
+
+            if (Button != GestureButton.None
+                && Button != GestureButton.Left
+                && Button != GestureButton.Middle
+                && Button != GestureButton.Right)
+            {
+                error = "Unsupported mouse button.";
+                return false;
+            }
+
+            if (!sawKey && Button == GestureButton.None)
+            {
+                if (!string.IsNullOrEmpty(KeyTokens))
+                {
+                    error = "Unsupported key combination.";
+                    return false;
+                }
+                if (Modifiers != Modifiers.None)
+                {
+                    error = "Include a key or mouse button.";
+                    return false;
+                }
+                return true;
+            }
+            return true;
         }
 
         /// <summary>Compact binding label for the settings UI.</summary>
@@ -89,23 +309,18 @@ namespace Blendify
         {
             if (!IsBound)
                 return unbound;
-            var text = new StringBuilder();
-            AppendModifier(text, Modifiers.Control, "Ctrl");
-            AppendModifier(text, Modifiers.Shift, "Shift");
-            AppendModifier(text, Modifiers.Alt, "Alt");
-            if (text.Length > 0)
-                text.Append('+');
-            text.Append(abbreviateButton ? ButtonAbbreviation(Button) : Button.ToString());
-            return text.ToString();
-        }
-
-        private void AppendModifier(StringBuilder text, Modifiers flag, string name)
-        {
-            if ((Modifiers & flag) == Modifiers.None)
-                return;
-            if (text.Length > 0)
-                text.Append('+');
-            text.Append(name);
+            var parts = new List<string>();
+            if ((Modifiers & Modifiers.Control) != Modifiers.None)
+                parts.Add("Ctrl");
+            if ((Modifiers & Modifiers.Shift) != Modifiers.None)
+                parts.Add("Shift");
+            if ((Modifiers & Modifiers.Alt) != Modifiers.None)
+                parts.Add("Alt");
+            foreach (string token in ChordKeys.Split(KeyTokens))
+                parts.Add(token);
+            if (Button != GestureButton.None)
+                parts.Add(abbreviateButton ? ButtonAbbreviation(Button) : Button.ToString());
+            return string.Join("+", parts);
         }
 
         private static string ButtonAbbreviation(GestureButton button)
@@ -123,7 +338,7 @@ namespace Blendify
             }
         }
 
-        public static bool TryParse(string text, out MouseChord chord)
+        public static bool TryParse(string text, out InputChord chord)
         {
             chord = Unbound;
             if (string.IsNullOrWhiteSpace(text))
@@ -138,6 +353,7 @@ namespace Blendify
             Modifiers modifiers = Modifiers.None;
             GestureButton button = GestureButton.None;
             bool hasButton = false;
+            var keys = new List<int>();
             foreach (string rawToken in trimmed.Split('+'))
             {
                 string token = rawToken.Trim();
@@ -150,37 +366,48 @@ namespace Blendify
                     modifiers |= Modifiers.Shift;
                 else if (token.Equals("alt", StringComparison.OrdinalIgnoreCase))
                     modifiers |= Modifiers.Alt;
-                else
+                else if (TryParseButton(token, out GestureButton parsed))
                 {
-                    GestureButton parsed;
-                    switch (token.ToLowerInvariant())
-                    {
-                        case "left":
-                        case "lmb":
-                            parsed = GestureButton.Left;
-                            break;
-                        case "middle":
-                        case "mmb":
-                            parsed = GestureButton.Middle;
-                            break;
-                        case "right":
-                        case "rmb":
-                            parsed = GestureButton.Right;
-                            break;
-                        default:
-                            return false;
-                    }
                     if (hasButton)
                         return false;
                     hasButton = true;
                     button = parsed;
                 }
+                else
+                {
+                    if (!ChordKeys.TryParse(token, out int virtualKey) || !ChordKeys.IsValidKey(virtualKey))
+                        return false;
+                    if (!keys.Contains(virtualKey))
+                        keys.Add(virtualKey);
+                }
             }
 
-            if (!hasButton)
+            if (!hasButton && keys.Count == 0)
                 return false;
-            chord = new MouseChord(button, modifiers);
+            chord = Create(button, modifiers, keys);
             return true;
+        }
+
+        private static bool TryParseButton(string token, out GestureButton button)
+        {
+            switch (token.ToLowerInvariant())
+            {
+                case "left":
+                case "lmb":
+                    button = GestureButton.Left;
+                    return true;
+                case "middle":
+                case "mmb":
+                    button = GestureButton.Middle;
+                    return true;
+                case "right":
+                case "rmb":
+                    button = GestureButton.Right;
+                    return true;
+                default:
+                    button = GestureButton.None;
+                    return false;
+            }
         }
     }
 
@@ -189,11 +416,11 @@ namespace Blendify
     {
         private const double MaxThreshold = 1_000_000.0;
 
-        public MouseChord PanChord { get; init; } = new MouseChord(GestureButton.Middle, Modifiers.None);
+        public InputChord PanChord { get; init; } = new InputChord(GestureButton.Middle, Modifiers.None);
 
-        public MouseChord RelayChord { get; init; } = new MouseChord(GestureButton.Right, Modifiers.Shift);
+        public InputChord RelayChord { get; init; } = new InputChord(GestureButton.Right, Modifiers.Shift);
 
-        public MouseChord CutChord { get; init; } = new MouseChord(GestureButton.Right, Modifiers.Control);
+        public InputChord CutChord { get; init; } = new InputChord(GestureButton.Right, Modifiers.Control);
 
         public Modifiers SuppressInsertConnectModifiers { get; init; } = Modifiers.Alt;
 
@@ -262,7 +489,7 @@ namespace Blendify
             }
         }
 
-        public MouseChord GetChord(GestureAction action)
+        public InputChord GetChord(GestureAction action)
         {
             switch (action)
             {
@@ -273,11 +500,11 @@ namespace Blendify
                 case GestureAction.CutWires:
                     return CutChord;
                 default:
-                    return MouseChord.Unbound;
+                    return InputChord.Unbound;
             }
         }
 
-        public BlendifyOptions WithChord(GestureAction action, MouseChord chord)
+        public BlendifyOptions WithChord(GestureAction action, InputChord chord)
         {
             switch (action)
             {
@@ -292,12 +519,16 @@ namespace Blendify
             }
         }
 
-        public bool TryMatchChord(GestureButton button, Modifiers modifiers, out GestureAction action)
+        public bool TryMatchChord(
+            GestureButton button,
+            Modifiers modifiers,
+            Func<int, bool> isKeyDown,
+            out GestureAction action)
         {
-            modifiers &= MouseChord.ModifierMask;
+            modifiers &= InputChord.ModifierMask;
             foreach (var candidate in KeymapActions)
             {
-                if (GetChord(candidate).Matches(button, modifiers))
+                if (GetChord(candidate).Matches(button, modifiers, isKeyDown))
                 {
                     action = candidate;
                     return true;
@@ -307,7 +538,7 @@ namespace Blendify
             return false;
         }
 
-        public GestureAction? FindChordConflict(GestureAction action, MouseChord chord)
+        public GestureAction? FindChordConflict(GestureAction action, InputChord chord)
         {
             if (!chord.IsBound)
                 return null;
@@ -321,7 +552,7 @@ namespace Blendify
 
         public bool IsInsertConnectSuppressed(Modifiers held)
         {
-            var required = SuppressInsertConnectModifiers & MouseChord.ModifierMask;
+            var required = SuppressInsertConnectModifiers & InputChord.ModifierMask;
             if (required == Modifiers.None)
                 return false;
             return (held & required) == required;
@@ -360,7 +591,7 @@ namespace Blendify
 
         private static BlendifyOptions NormalizeKeymap(BlendifyOptions options, BlendifyOptions defaults)
         {
-            var used = new List<MouseChord>();
+            var used = new List<InputChord>();
             var result = options;
             foreach (var action in KeymapActions)
             {
@@ -370,7 +601,7 @@ namespace Blendify
                 if (chord.IsBound && used.Contains(chord))
                 {
                     var fallback = defaults.GetChord(action);
-                    chord = fallback.IsBound && !used.Contains(fallback) ? fallback : MouseChord.Unbound;
+                    chord = fallback.IsBound && !used.Contains(fallback) ? fallback : InputChord.Unbound;
                 }
                 if (chord.IsBound)
                     used.Add(chord);
@@ -381,7 +612,7 @@ namespace Blendify
 
         private static Modifiers SanitizeSuppressModifiers(Modifiers modifiers)
         {
-            var masked = modifiers & MouseChord.ModifierMask;
+            var masked = modifiers & InputChord.ModifierMask;
             return masked == Modifiers.None ? Default.SuppressInsertConnectModifiers : masked;
         }
 

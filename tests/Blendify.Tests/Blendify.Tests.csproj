@@ -17,6 +17,8 @@
     <Compile Include="../../src/WireGeometry.cs" Link="WireGeometry.cs" />
     <Compile Include="../../src/SocketMatching.cs" Link="SocketMatching.cs" />
     <Compile Include="../../src/Settings/BlendifyOptions.cs" Link="BlendifyOptions.cs" />
+    <Compile Include="../../src/Settings/ChordRecorder.cs" Link="ChordRecorder.cs" />
+    <Compile Include="../../src/Settings/VanillaMappings.cs" Link="VanillaMappings.cs" />
   </ItemGroup>
 
 </Project>

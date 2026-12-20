@@ -2,6 +2,7 @@
 // Copyright (C) 2026 miscasquel
 
 using System;
+using System.Runtime.InteropServices;
 using System.Windows.Forms;
 using Grasshopper.Kernel;
 
@@ -10,6 +11,9 @@ namespace Blendify
     /// <summary>Maps WinForms input state onto the settings keymap types.</summary>
     internal static class InputMapping
     {
+        [DllImport("user32.dll")]
+        private static extern short GetAsyncKeyState(int virtualKey);
+
         public static Modifiers ToModifiers(Keys keys)
         {
             Modifiers modifiers = Modifiers.None;
@@ -34,6 +38,49 @@ namespace Blendify
                     return GestureButton.Right;
                 default:
                     return GestureButton.None;
+            }
+        }
+
+        public static bool IsKeyDown(int virtualKey)
+            => ChordKeys.IsValidKey(virtualKey) && IsRawKeyDown(virtualKey);
+
+        public static bool IsRawKeyDown(int virtualKey)
+            => virtualKey > 0 && virtualKey < 255
+                && (GetAsyncKeyState(virtualKey) & 0x8000) != 0;
+
+        public static Modifiers GetHeldModifiers()
+        {
+            var modifiers = ToModifiers(Control.ModifierKeys);
+            if (IsRawKeyDown(0x10))
+                modifiers |= Modifiers.Shift;
+            if (IsRawKeyDown(0x11))
+                modifiers |= Modifiers.Control;
+            if (IsRawKeyDown(0x12))
+                modifiers |= Modifiers.Alt;
+            return modifiers;
+        }
+
+        public static bool IsModifierVirtualKey(int virtualKey)
+            => ChordKeys.IsModifierKey(virtualKey);
+
+        public static Modifiers ModifierFromVirtualKey(int virtualKey)
+        {
+            switch (virtualKey)
+            {
+                case 0x10:
+                case 0xA0:
+                case 0xA1:
+                    return Modifiers.Shift;
+                case 0x11:
+                case 0xA2:
+                case 0xA3:
+                    return Modifiers.Control;
+                case 0x12:
+                case 0xA4:
+                case 0xA5:
+                    return Modifiers.Alt;
+                default:
+                    return Modifiers.None;
             }
         }
     }
@@ -127,10 +174,10 @@ namespace Blendify
             return options.Normalize();
         }
 
-        private static MouseChord ReadChord(GH_SettingsServer server, string key, MouseChord fallback)
+        private static InputChord ReadChord(GH_SettingsServer server, string key, InputChord fallback)
         {
             string stored = server.GetValue(key, fallback.ToString());
-            return MouseChord.TryParse(stored, out var chord) ? chord : fallback;
+            return InputChord.TryParse(stored, out var chord) ? chord : fallback;
         }
 
         private static void Save()

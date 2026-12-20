@@ -77,25 +77,30 @@ namespace Blendify
             switch (e.Button)
             {
                 case MouseButtons.Left:
-                    BeginInsertTracking(mouseEvent);
+                    if (!TryBeginBoundGesture(e.Button, mouseEvent))
+                        BeginInsertTracking(mouseEvent);
                     return;
 
                 case MouseButtons.Middle:
                 case MouseButtons.Right:
-                {
-                    var button = InputMapping.ToGestureButton(e.Button);
-                    var modifiers = InputMapping.ToModifiers(Control.ModifierKeys);
-                    if (!BlendifySettings.Current.TryMatchChord(button, modifiers, out var action))
-                        return; // Unclaimed chord: stock Grasshopper handling.
-
-                    // MmbInputFilter normally claims MMB before GH sees it; this is the
-                    // fallback if the filter is unavailable or another path reaches here.
-                    if (canvas.ActiveInteraction is IGestureInteraction)
-                        return;
-                    StartInteraction(action, mouseEvent);
+                    TryBeginBoundGesture(e.Button, mouseEvent);
                     return;
-                }
             }
+        }
+
+        private bool TryBeginBoundGesture(MouseButtons button, GH_CanvasMouseEvent mouseEvent)
+        {
+            var gestureButton = InputMapping.ToGestureButton(button);
+            var modifiers = InputMapping.ToModifiers(Control.ModifierKeys);
+            if (!BlendifySettings.Current.TryMatchChord(
+                gestureButton, modifiers, InputMapping.IsKeyDown, out var action))
+                return false;
+
+            // MmbInputFilter normally claims MMB before GH sees it; don't replace an
+            // interaction that was already started for the same chord.
+            if (!(_canvas.ActiveInteraction is IGestureInteraction))
+                StartInteraction(action, mouseEvent);
+            return true;
         }
 
         /// <summary>

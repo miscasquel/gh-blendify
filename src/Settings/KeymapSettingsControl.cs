@@ -8,7 +8,7 @@ using System.Windows.Forms;
 
 namespace Blendify
 {
-    /// <summary>Edits the mouse gesture bindings and the hold-to-suppress modifier.</summary>
+    /// <summary>Edits the gesture bindings and the hold-to-suppress modifier.</summary>
     internal sealed class KeymapSettingsControl : SettingsControlBase
     {
         private readonly Dictionary<GestureAction, Label> _bindingLabels =
@@ -21,9 +21,13 @@ namespace Blendify
         private readonly CheckBox _suppressShift;
         private readonly CheckBox _suppressAlt;
         private readonly Label _status;
+        private readonly KeyCaptureBox _captureBox = new KeyCaptureBox();
+        private readonly Timer _captureTimer = new Timer { Interval = 25 };
 
         private GestureAction? _capturingAction;
-        private KeyCaptureFilter _captureFilter;
+        private ChordRecorder _recorder;
+        private Form _captureForm;
+        private InputChord _lastCapturePreview = InputChord.Unbound;
 
         public KeymapSettingsControl()
         {
@@ -32,9 +36,10 @@ namespace Blendify
                 table.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
 
             var info = InfoLabel(
-                "Click Change, then press a mouse button with modifiers to rebind it. Esc cancels. "
-                + "Clear unbinds a Blendify gesture and leaves that chord to Grasshopper. "
-                + "Left mouse and unmodified Right mouse stay reserved for Grasshopper.");
+                "Click Change, then hold any combination of keys and mouse buttons. "
+                + "The binding is saved when all inputs are released; Esc cancels. "
+                + "Keyboard-only chords act while held during a left-mouse drag. "
+                + "Clear unbinds a gesture and leaves that input to Grasshopper.");
             table.Controls.Add(info, 0, 0);
             table.SetColumnSpan(info, 3);
 
@@ -118,12 +123,19 @@ namespace Blendify
                 MinimumSize = new Size(0, 34),
                 ForeColor = SystemColors.GrayText,
                 Margin = new Padding(0, 2, 0, 0),
-                Text = "Bindings use exact modifiers. Unbound gestures fall back to Grasshopper.",
+                Text = "Any key/mouse combination can be bound. Unbound gestures fall back to Grasshopper.",
             };
             table.Controls.Add(_status, 0, row);
             table.SetColumnSpan(_status, 3);
 
             FinishLayout(table);
+            Controls.Add(_captureBox);
+            _captureBox.KeyDown += OnCaptureKeyDown;
+            _captureBox.KeyUp += OnCaptureKeyUp;
+            _captureBox.KeyPress += OnCaptureKeyPress;
+            _captureBox.MouseDown += OnCaptureMouseDown;
+            _captureBox.MouseUp += OnCaptureMouseUp;
+            _captureTimer.Tick += OnCaptureTimerTick;
             RefreshFromSettings();
         }
 
@@ -188,7 +200,8 @@ namespace Blendify
 
         private void ClearBinding(GestureAction action)
         {
-            Apply(o => o.WithChord(action, MouseChord.Unbound));
+            StopCapture();
+            Apply(o => o.WithChord(action, InputChord.Unbound));
             SetStatus(
                 BlendifyOptions.ActionName(action) + " unbound; Grasshopper handles that input again.",
                 false);
@@ -198,29 +211,59 @@ namespace Blendify
         {
             StopCapture();
             _capturingAction = action;
+            _recorder = new ChordRecorder();
+            _lastCapturePreview = InputChord.Unbound;
             foreach (var pair in _changeButtons)
-                pair.Value.Text = pair.Key == action ? "Press mouse…" : "Change…";
+                pair.Value.Text = pair.Key == action ? "Press input…" : "Change…";
 
+            ShowCaptureProgress(InputChord.Unbound);
+            _captureForm = FindForm();
+            if (_captureForm != null)
+                _captureForm.Deactivate += OnCaptureFormDeactivate;
+            _captureBox.Select();
+            _captureBox.Focus();
+            _captureBox.Capture = true;
+            _captureTimer.Start();
+        }
+
+        private void ShowCaptureProgress(InputChord chord)
+        {
+            if (_capturingAction == null)
+                return;
+            if (!chord.IsBound)
+            {
+                SetStatus(
+                    "Hold any keys and/or mouse buttons for "
+                    + BlendifyOptions.ActionName(_capturingAction.Value)
+                    + ". Release all inputs to save; Esc cancels.",
+                    false);
+                return;
+            }
             SetStatus(
-                "Press a mouse button with optional modifiers for "
-                + BlendifyOptions.ActionName(action) + ". Esc cancels.",
+                "Recording " + chord.ToDisplayString() + " — release all inputs to save, Esc cancels.",
                 false);
-            _captureFilter = new KeyCaptureFilter(this);
-            Application.AddMessageFilter(_captureFilter);
         }
 
         private void StopCapture()
         {
-            if (_captureFilter != null)
+            _captureTimer.Stop();
+            if (_captureForm != null)
             {
-                Application.RemoveMessageFilter(_captureFilter);
-                _captureFilter = null;
+                _captureForm.Deactivate -= OnCaptureFormDeactivate;
+                _captureForm = null;
             }
+            if (_captureBox.Capture)
+                _captureBox.Capture = false;
             if (_capturingAction == null)
                 return;
+
+            var action = _capturingAction.Value;
             _capturingAction = null;
+            _recorder = null;
             foreach (var pair in _changeButtons)
                 pair.Value.Text = "Change…";
+            if (_changeButtons.TryGetValue(action, out var button))
+                button.Focus();
         }
 
         private void CancelCapture()
@@ -231,20 +274,95 @@ namespace Blendify
             SetStatus("Binding unchanged.", false);
         }
 
-        private void OnCaptureChord(MouseChord chord)
+        private void OnCaptureFormDeactivate(object sender, EventArgs e)
         {
-            if (IsDisposed || Disposing)
-            {
-                StopCapture();
-                return;
-            }
+            if (_capturingAction != null)
+                CancelCapture();
+        }
+
+        private void OnCaptureKeyDown(object sender, KeyEventArgs e)
+        {
             if (_capturingAction == null)
                 return;
+            e.Handled = true;
+            e.SuppressKeyPress = true;
+            if (e.KeyCode == Keys.Escape)
+            {
+                CancelCapture();
+                return;
+            }
+            _recorder.KeyDown((int)e.KeyCode, InputMapping.GetHeldModifiers());
+            AfterCaptureInput();
+        }
 
+        private void OnCaptureKeyUp(object sender, KeyEventArgs e)
+        {
+            if (_capturingAction == null)
+                return;
+            e.Handled = true;
+            _recorder.KeyUp((int)e.KeyCode, InputMapping.GetHeldModifiers());
+            AfterCaptureInput();
+        }
+
+        private void OnCaptureKeyPress(object sender, KeyPressEventArgs e)
+        {
+            if (_capturingAction != null)
+                e.Handled = true;
+        }
+
+        private void OnCaptureMouseDown(object sender, MouseEventArgs e)
+        {
+            if (_capturingAction == null)
+                return;
+            var button = InputMapping.ToGestureButton(e.Button);
+            if (button == GestureButton.None)
+                return;
+            _recorder.MouseDown(button, InputMapping.GetHeldModifiers());
+            AfterCaptureInput();
+        }
+
+        private void OnCaptureMouseUp(object sender, MouseEventArgs e)
+        {
+            if (_capturingAction == null)
+                return;
+            var button = InputMapping.ToGestureButton(e.Button);
+            if (button == GestureButton.None)
+                return;
+            _recorder.MouseUp(button, InputMapping.GetHeldModifiers());
+            AfterCaptureInput();
+        }
+
+        private void OnCaptureTimerTick(object sender, EventArgs e)
+        {
+            if (_capturingAction == null)
+                return;
+            _recorder.Sync(InputMapping.GetHeldModifiers());
+            AfterCaptureInput();
+        }
+
+        private void AfterCaptureInput()
+        {
+            if (_capturingAction == null)
+                return;
+            var preview = _recorder.Recorded;
+            if (preview != _lastCapturePreview)
+            {
+                _lastCapturePreview = preview;
+                ShowCaptureProgress(preview);
+            }
+            if (_recorder.IsIdle && _recorder.HasPrimary)
+                CompleteCapture(_recorder.Recorded);
+        }
+
+        private void CompleteCapture(InputChord chord)
+        {
+            if (_capturingAction == null)
+                return;
             var action = _capturingAction.Value;
+            StopCapture();
             if (!chord.TryValidate(out string error))
             {
-                SetStatus(error + " Press another chord or Esc to cancel.", true);
+                SetStatus(error, true);
                 return;
             }
 
@@ -252,17 +370,17 @@ namespace Blendify
             if (conflict.HasValue)
             {
                 SetStatus(
-                    "Already assigned to " + BlendifyOptions.ActionName(conflict.Value)
-                    + ". Press another chord or Esc to cancel.",
+                    "Already assigned to " + BlendifyOptions.ActionName(conflict.Value) + ".",
                     true);
                 return;
             }
 
-            StopCapture();
             Apply(o => o.WithChord(action, chord));
-            SetStatus(
-                BlendifyOptions.ActionName(action) + " bound to " + chord.ToDisplayString() + ".",
-                false);
+            var message = BlendifyOptions.ActionName(action) + " bound to " + chord.ToDisplayString() + ".";
+            var vanilla = VanillaMappings.FindOverlap(chord);
+            if (!string.IsNullOrEmpty(vanilla))
+                message += " Overlaps vanilla Grasshopper: " + vanilla + ".";
+            SetStatus(message, false);
         }
 
         private void SetStatus(string text, bool error)
@@ -274,61 +392,24 @@ namespace Blendify
         protected override void Dispose(bool disposing)
         {
             if (disposing)
+            {
                 StopCapture();
+                _captureTimer.Dispose();
+            }
             base.Dispose(disposing);
         }
 
-        /// <summary>Consumes the next mouse click or Esc while a binding is being recorded.</summary>
-        private sealed class KeyCaptureFilter : IMessageFilter
+        /// <summary>Tiny focusable control that receives all keys and captured mouse input.</summary>
+        private sealed class KeyCaptureBox : Control
         {
-            private const int WmKeyDown = 0x0100;
-            private const int VkEscape = 0x1B;
-            private const int WmLeftButtonDown = 0x0201;
-            private const int WmRightButtonDown = 0x0204;
-            private const int WmMiddleButtonDown = 0x0207;
-
-            private readonly KeymapSettingsControl _owner;
-
-            public KeyCaptureFilter(KeymapSettingsControl owner)
+            public KeyCaptureBox()
             {
-                _owner = owner;
+                SetStyle(ControlStyles.Selectable, true);
+                TabStop = false;
+                Size = new Size(1, 1);
             }
 
-            bool IMessageFilter.PreFilterMessage(ref Message m)
-            {
-                if (m.Msg == WmKeyDown && m.WParam.ToInt32() == VkEscape)
-                {
-                    Post(new Action(_owner.CancelCapture));
-                    return true;
-                }
-
-                GestureButton button;
-                switch (m.Msg)
-                {
-                    case WmLeftButtonDown:
-                        button = GestureButton.Left;
-                        break;
-                    case WmRightButtonDown:
-                        button = GestureButton.Right;
-                        break;
-                    case WmMiddleButtonDown:
-                        button = GestureButton.Middle;
-                        break;
-                    default:
-                        return false;
-                }
-
-                var chord = new MouseChord(button, InputMapping.ToModifiers(Control.ModifierKeys));
-                Post(new Action(() => _owner.OnCaptureChord(chord)));
-                return true;
-            }
-
-            private void Post(Action action)
-            {
-                if (_owner.IsDisposed || !_owner.IsHandleCreated)
-                    return;
-                _owner.BeginInvoke(action);
-            }
+            protected override bool IsInputKey(Keys keyData) => true;
         }
     }
 }

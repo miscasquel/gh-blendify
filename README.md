@@ -17,8 +17,8 @@ Blendify replaces its speech-balloon tags with compact, color-coded solve-time l
 above components and a `Σ` total below groups. Parameters such as sliders and panels are
 not labelled.
 
-Everything else stays stock Grasshopper: right-click menus, wheel zoom, left-drag
-selection, double-click search, `Ctrl+Z` undo (all Blendify edits are undoable).
+By default, everything else stays stock Grasshopper: right-click menus, wheel zoom,
+left-drag selection, double-click search, `Ctrl+Z` undo (all Blendify edits are undoable).
 
 Blendify also adds a **Blendify** category to Grasshopper's Settings window (*File →
 Preferences…*). It lets you rebind the mouse gestures, change the modifier held to
@@ -29,11 +29,19 @@ ranking weights. Changes apply immediately and are stored in Grasshopper's setti
 
 - **Behaviour**: auto-insert, unconnected wire-drop search, auto-connect of the component
   created by that search, and compact profiler labels can each be switched off.
-- **Keymap**: rebind pan, relay and cut to any middle- or right-mouse chord with exact
-  modifiers; clear a binding to return that chord to Grasshopper. Left mouse and
-  unmodified right mouse stay reserved for selection, wire dragging, insertion and the
-  context menu. The suppress-auto-connect modifier (default `Alt`) is configurable from
-  the `Ctrl`/`Shift`/`Alt` checkboxes.
+- **Keymap**: rebind pan, relay and cut to any combination of keyboard keys, mouse
+  buttons and modifiers. Clicking *Change* records the inputs held together live and saves
+  the binding when all inputs are released (`Esc` cancels). Keyboard-only chords run while
+  the chord is held during a left-mouse drag; mouse bindings may also require held keys.
+  Binding a mouse button that Grasshopper normally uses replaces that stock input while
+  the chord is active, and *Clear* returns it to Grasshopper. Binding status flags overlaps
+  with stock Grasshopper inputs. The suppress-auto-connect modifier (default `Alt`) is
+  configurable from the `Ctrl`/`Shift`/`Alt` checkboxes.
+- **Vanilla Grasshopper**: reference list of Grasshopper's built-in canvas controls and
+  stock menu shortcuts, so overlaps with custom Blendify bindings are easy to spot. These
+  are Grasshopper's own behaviours and shortcuts, not Blendify bindings; Blendify cannot
+  remap them. An overlapping Blendify binding takes over that input while its gesture is
+  active.
 - **Colours**: separate colours for the relay sweep trail, relay wire highlight, cut sweep
   trail, cut wire highlight and node-insertion wire highlight.
 - **Profiler**: neutral, fast and slow thresholds (in ms) for the compact labels; defaults
@@ -113,7 +121,10 @@ with Rhino, so there is nothing else to install.
 - Keymap bindings match modifiers exactly and are applied live: for example
   `Ctrl+Shift+RMB` is its own unbound chord unless assigned, and clearing the pan binding
   returns plain MMB to Grasshopper's radial menu. The relay and cut defaults remain
-  `Shift+RMB` and `Ctrl+RMB`.
+  `Shift+RMB` and `Ctrl+RMB`. Keyboard-only bindings (for example `K`) trigger while the
+  chord is held and the left mouse button drags on the canvas; a binding such as `K+RMB`
+  requires both the key and the mouse button. Binding plain left or right mouse therefore
+  replaces Grasshopper selection/insertion or the context menu for that input.
 - In Rhino 9, `Space` during a wire drag and `Alt`+drop are handled by Grasshopper itself;
   Blendify stays out of those paths.
 - A Shift+RMB relay is created per distinct source output, so streams from different
@@ -171,6 +182,9 @@ src/
     SettingsUi.cs              shared settings control layout/live-update plumbing
     KeymapSettingsControl.cs   gesture bindings and suppress-auto-connect modifier
     OptionsSettingsControls.cs behaviour, colour, profiler and search-ranking panels
+    VanillaMappings.cs         stock Grasshopper controls/shortcuts and overlap lookup
+    VanillaMappingsControl.cs  vanilla Grasshopper reference panel
+    ChordRecorder.cs           pure simultaneous-input recording state
   Interactions/
     IGestureInteraction.cs     shared marker for keymap-started interactions
     PanInteraction.cs          configurable mouse-chord pan

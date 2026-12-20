@@ -59,4 +59,12 @@ namespace Blendify
         public IEnumerable<string> Keywords => new[] { "Blendify", "Search", "Ranking", "Weights", "Socket", "Alias", "Core" };
         public Control SettingsUI() => new SearchRankingSettingsControl();
     }
+
+    public sealed class BlendifyVanillaFrontend : IGH_SettingFrontend
+    {
+        public string Category => "Blendify";
+        public string Name => "Vanilla Grasshopper";
+        public IEnumerable<string> Keywords => new[] { "Blendify", "Grasshopper", "Vanilla", "Stock", "Shortcuts", "Overlap", "Mouse", "Keys" };
+        public Control SettingsUI() => new VanillaMappingsControl();
+    }
 }

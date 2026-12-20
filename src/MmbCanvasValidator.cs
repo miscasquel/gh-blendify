@@ -24,6 +24,7 @@ namespace Blendify
                 && BlendifySettings.Current.TryMatchChord(
                     GestureButton.Middle,
                     InputMapping.ToModifiers(Control.ModifierKeys),
+                    InputMapping.IsKeyDown,
                     out _))
                 return false;
             return base.CanShowCanvasMenu(pt);

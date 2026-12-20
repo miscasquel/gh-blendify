@@ -9,91 +9,184 @@ namespace Blendify.Tests
 {
     internal static class OptionsTests
     {
+        private const int KeyJ = 0x4A;
+        private const int KeyK = 0x4B;
+
+        private static readonly Func<int, bool> NoKeys = _ => false;
+
         public static void Register(List<(string Name, Action Run)> tests)
         {
-            tests.Add(("mouse chord parsing and formatting", ChordParsing));
-            tests.Add(("mouse chord validation rules", ChordValidation));
-            tests.Add(("exact chord matching and conflicts", ChordMatching));
+            tests.Add(("input chord parsing and formatting", ChordParsing));
+            tests.Add(("input chord validation rules", ChordValidation));
+            tests.Add(("input chord matching and conflicts", ChordMatching));
             tests.Add(("options normalisation", Normalization));
             tests.Add(("suppress insert-connect modifier", SuppressModifier));
+            tests.Add(("chord recorder simultaneous inputs", ChordRecorderSimultaneous));
+            tests.Add(("vanilla Grasshopper overlap lookup", VanillaOverlap));
             tests.Add(("keymap defaults and action metadata", Defaults));
         }
 
+        private static bool KeyKDown(int virtualKey) => virtualKey == KeyK;
+
+        private static bool KeysJAndKDown(int virtualKey) => virtualKey == KeyJ || virtualKey == KeyK;
+
         private static void ChordParsing()
         {
-            Assert.True(MouseChord.TryParse("ctrl+shift+alt+right", out var chord), "case-insensitive parse");
+            Assert.True(InputChord.TryParse("ctrl+shift+alt+right", out var chord), "case-insensitive parse");
             Assert.True(
-                chord == new MouseChord(GestureButton.Right, Modifiers.Control | Modifiers.Shift | Modifiers.Alt),
+                chord == new InputChord(GestureButton.Right, Modifiers.Control | Modifiers.Shift | Modifiers.Alt),
                 "parsed modifiers and button");
             Assert.True(chord.ToString() == "Ctrl+Shift+Alt+Right", "canonical storage form");
             Assert.True(chord.ToDisplayString() == "Ctrl+Shift+Alt+RMB", "display form");
 
-            Assert.True(MouseChord.TryParse("Ctrl+Space", out _) == false, "keyboard key rejected");
-            Assert.True(MouseChord.TryParse("ctrl+middle", out var middle), "ctrl+middle parses");
+            Assert.True(InputChord.TryParse("ctrl+middle", out var middle), "ctrl+middle parses");
             Assert.True(middle.ToString() == "Ctrl+Middle", "middle canonical form");
 
-            Assert.True(MouseChord.TryParse("None", out var unbound), "unbound literal");
+            Assert.True(InputChord.TryParse("Ctrl+Space", out var space), "keyboard key parses");
+            Assert.True(space.KeyTokens == "Space", "space token");
+            Assert.True(space.ToDisplayString() == "Ctrl+Space", "keyboard display");
+
+            Assert.True(InputChord.TryParse("ctrl+k+rmb", out var keyMouse), "keyboard plus mouse parses");
+            Assert.True(
+                keyMouse == InputChord.Create(GestureButton.Right, Modifiers.Control, new[] { KeyK }),
+                "keyboard plus mouse chord equality");
+            Assert.True(keyMouse.ToString() == "Ctrl+K+Right", "keyboard plus mouse storage");
+            Assert.True(keyMouse.ToDisplayString() == "Ctrl+K+RMB", "keyboard plus mouse display");
+
+            Assert.True(InputChord.TryParse("ctrl+shift+k+j+ctrl", out var multi), "multiple keys parse");
+            Assert.True(multi.KeyTokens == "J+K", "keys are canonically sorted and deduplicated");
+            Assert.True(multi.ToString() == "Ctrl+Shift+J+K", "multi-key storage");
+            Assert.True(multi.ToDisplayString() == "Ctrl+Shift+J+K", "multi-key display");
+
+            Assert.True(InputChord.TryParse("F5", out var f5) && f5.KeyTokens == "F5", "function key token");
+            Assert.True(InputChord.TryParse("VK190", out var vk) && vk.KeyTokens == "Period", "numeric token canonicalised");
+            Assert.True(InputChord.TryParse("VK250", out var raw) && raw.KeyTokens == "VK250", "fallback VK token");
+
+            Assert.True(InputChord.TryParse("None", out var unbound), "unbound literal");
             Assert.True(!unbound.IsBound && unbound.ToString() == "None", "unbound persists as None");
-            Assert.True(MouseChord.TryParse("Unbound", out _), "unbound alias");
-            Assert.True(!MouseChord.TryParse("Shift", out _), "modifier without button");
-            Assert.True(!MouseChord.TryParse("", out _), "empty text invalid");
-            Assert.True(!MouseChord.TryParse("Ctrl+Middle+Right", out _), "two buttons rejected");
-            Assert.True(!MouseChord.TryParse("Ctrl+Unknown", out _), "unknown token rejected");
+            Assert.True(InputChord.TryParse("Unbound", out _), "unbound alias");
+            Assert.True(!InputChord.TryParse("Shift", out _), "modifier without primary");
+            Assert.True(!InputChord.TryParse("", out _), "empty text invalid");
+            Assert.True(!InputChord.TryParse("Ctrl+Middle+Right", out _), "two buttons rejected");
+            Assert.True(!InputChord.TryParse("Ctrl+Unknown", out _), "unknown token rejected");
         }
 
         private static void ChordValidation()
         {
-            Assert.True(new MouseChord(GestureButton.Middle, Modifiers.None).TryValidate(out _), "plain middle allowed");
+            Assert.True(new InputChord(GestureButton.Middle, Modifiers.None).TryValidate(out _), "plain middle");
+            Assert.True(new InputChord(GestureButton.Left, Modifiers.None).TryValidate(out _), "plain left allowed");
+            Assert.True(new InputChord(GestureButton.Right, Modifiers.None).TryValidate(out _), "plain right allowed");
             Assert.True(
-                new MouseChord(GestureButton.Right, Modifiers.Shift).TryValidate(out _),
+                new InputChord(GestureButton.Right, Modifiers.Shift).TryValidate(out _),
                 "modified right allowed");
-            Assert.True(!new MouseChord(GestureButton.Left, Modifiers.None).TryValidate(out _), "plain left reserved");
             Assert.True(
-                !new MouseChord(GestureButton.Left, Modifiers.Control).TryValidate(out _),
-                "modified left reserved");
-            Assert.True(!new MouseChord(GestureButton.Right, Modifiers.None).TryValidate(out _), "plain right reserved");
-            Assert.True(MouseChord.Unbound.TryValidate(out _), "unbound allowed");
+                InputChord.Create(GestureButton.None, Modifiers.Control, new[] { KeyK }).TryValidate(out _),
+                "keyboard-only chord allowed");
             Assert.True(
-                !new MouseChord(GestureButton.None, Modifiers.Alt).TryValidate(out _),
-                "unbound cannot carry modifiers");
+                InputChord.Create(GestureButton.Left, Modifiers.None, new[] { KeyJ, KeyK }).TryValidate(out _),
+                "multi-key plus mouse allowed");
+            Assert.True(InputChord.Unbound.TryValidate(out _), "unbound allowed");
+            Assert.True(
+                !new InputChord(GestureButton.None, Modifiers.Alt).TryValidate(out _),
+                "modifiers alone are not a binding");
+            Assert.True(
+                !(InputChord.Unbound with { KeyTokens = "Bogus" }).TryValidate(out _),
+                "unknown key token rejected");
+            Assert.True(
+                !(InputChord.Unbound with { Modifiers = (Modifiers)8 }).TryValidate(out _),
+                "unknown modifier rejected");
         }
 
         private static void ChordMatching()
         {
             var options = BlendifyOptions.Default;
             Assert.True(
-                options.TryMatchChord(GestureButton.Middle, Modifiers.None, out var action)
+                options.TryMatchChord(GestureButton.Middle, Modifiers.None, NoKeys, out var action)
                     && action == GestureAction.PanCanvas,
                 "default pan");
             Assert.True(
-                !options.TryMatchChord(GestureButton.Middle, Modifiers.Shift, out _),
+                !options.TryMatchChord(GestureButton.Middle, Modifiers.Shift, NoKeys, out _),
                 "exact modifiers required for pan");
             Assert.True(
-                options.TryMatchChord(GestureButton.Right, Modifiers.Shift, out action)
+                options.TryMatchChord(GestureButton.Right, Modifiers.Shift, NoKeys, out action)
                     && action == GestureAction.InsertRelay,
                 "default relay");
             Assert.True(
-                options.TryMatchChord(GestureButton.Right, Modifiers.Control, out action)
+                options.TryMatchChord(GestureButton.Right, Modifiers.Control, NoKeys, out action)
                     && action == GestureAction.CutWires,
                 "default cut");
             Assert.True(
-                !options.TryMatchChord(GestureButton.Right, Modifiers.Control | Modifiers.Shift, out _),
+                !options.TryMatchChord(
+                    GestureButton.Right, Modifiers.Control | Modifiers.Shift, NoKeys, out _),
                 "ctrl+shift+rmb is not relay or cut");
-            Assert.True(!options.TryMatchChord(GestureButton.Right, Modifiers.None, out _), "plain rmb stock");
-            Assert.True(!options.TryMatchChord(GestureButton.Left, Modifiers.None, out _), "left stock");
+            Assert.True(!options.TryMatchChord(GestureButton.Right, Modifiers.None, NoKeys, out _), "plain rmb stock");
 
-            var unboundCut = options.WithChord(GestureAction.CutWires, MouseChord.Unbound);
-            Assert.True(!unboundCut.TryMatchChord(GestureButton.Right, Modifiers.Control, out _), "unbound disabled");
-
+            var keyOnly = options.WithChord(
+                GestureAction.PanCanvas,
+                InputChord.Create(GestureButton.None, Modifiers.None, new[] { KeyK }));
             Assert.True(
-                options.FindChordConflict(GestureAction.PanCanvas, new MouseChord(GestureButton.Right, Modifiers.Shift))
+                keyOnly.TryMatchChord(GestureButton.Left, Modifiers.None, KeyKDown, out action)
+                    && action == GestureAction.PanCanvas,
+                "keyboard-only chord matches left drag while held");
+            Assert.True(
+                !keyOnly.TryMatchChord(GestureButton.Left, Modifiers.None, NoKeys, out _),
+                "keyboard-only chord needs key held");
+            Assert.True(
+                !keyOnly.TryMatchChord(GestureButton.Middle, Modifiers.None, KeyKDown, out _),
+                "keyboard-only chord does not match another mouse button");
+
+            var multiKey = options.WithChord(
+                GestureAction.CutWires,
+                InputChord.Create(GestureButton.None, Modifiers.None, new[] { KeyJ, KeyK }));
+            Assert.True(
+                multiKey.TryMatchChord(GestureButton.Left, Modifiers.None, KeysJAndKDown, out action)
+                    && action == GestureAction.CutWires,
+                "multi-key chord matches when all keys held");
+            Assert.True(
+                !multiKey.TryMatchChord(GestureButton.Left, Modifiers.None, KeyKDown, out _),
+                "multi-key chord needs every key held");
+
+            var keyMouse = options.WithChord(
+                GestureAction.InsertRelay,
+                InputChord.Create(GestureButton.Right, Modifiers.Shift, new[] { KeyK }));
+            Assert.True(
+                keyMouse.TryMatchChord(GestureButton.Right, Modifiers.Shift, KeyKDown, out action)
+                    && action == GestureAction.InsertRelay,
+                "keyboard plus mouse chord matches");
+            Assert.True(
+                !keyMouse.TryMatchChord(GestureButton.Right, Modifiers.Shift, NoKeys, out _),
+                "keyboard plus mouse chord needs key held");
+            Assert.True(
+                !keyMouse.TryMatchChord(GestureButton.Left, Modifiers.Shift, KeyKDown, out _),
+                "keyboard plus mouse chord needs mouse button");
+
+            var leftBinding = options.WithChord(
+                GestureAction.CutWires,
+                new InputChord(GestureButton.Left, Modifiers.None));
+            Assert.True(
+                leftBinding.TryMatchChord(GestureButton.Left, Modifiers.None, NoKeys, out action)
+                    && action == GestureAction.CutWires,
+                "left mouse binding matches");
+
+            var unboundCut = options.WithChord(GestureAction.CutWires, InputChord.Unbound);
+            Assert.True(
+                !unboundCut.TryMatchChord(GestureButton.Right, Modifiers.Control, NoKeys, out _),
+                "unbound disabled");
+
+            var keyChord = InputChord.Create(GestureButton.Right, Modifiers.Shift, new[] { KeyK });
+            Assert.True(
+                options.FindChordConflict(GestureAction.PanCanvas, new InputChord(GestureButton.Right, Modifiers.Shift))
                     == GestureAction.InsertRelay,
                 "conflict reports owning action");
             Assert.True(
-                options.FindChordConflict(GestureAction.InsertRelay, new MouseChord(GestureButton.Right, Modifiers.Shift)) == null,
+                options.WithChord(GestureAction.PanCanvas, keyChord)
+                    .FindChordConflict(GestureAction.CutWires, keyChord) == GestureAction.PanCanvas,
+                "keyboard chord conflicts by value");
+            Assert.True(
+                options.FindChordConflict(GestureAction.InsertRelay, new InputChord(GestureButton.Right, Modifiers.Shift)) == null,
                 "same action is not a conflict");
             Assert.True(
-                options.FindChordConflict(GestureAction.PanCanvas, MouseChord.Unbound) == null,
+                options.FindChordConflict(GestureAction.PanCanvas, InputChord.Unbound) == null,
                 "unbound never conflicts");
         }
 
@@ -103,33 +196,33 @@ namespace Blendify.Tests
 
             var duplicate = BlendifyOptions.Default with
             {
-                PanChord = new MouseChord(GestureButton.Right, Modifiers.Alt),
-                RelayChord = new MouseChord(GestureButton.Right, Modifiers.Alt),
-                CutChord = new MouseChord(GestureButton.Left, Modifiers.None),
+                PanChord = new InputChord(GestureButton.Right, Modifiers.Alt),
+                RelayChord = new InputChord(GestureButton.Right, Modifiers.Alt),
+                CutChord = new InputChord(GestureButton.None, Modifiers.Control),
             };
             var normalized = duplicate.Normalize();
             Assert.True(
-                normalized.PanChord == new MouseChord(GestureButton.Right, Modifiers.Alt),
+                normalized.PanChord == new InputChord(GestureButton.Right, Modifiers.Alt),
                 "first valid chord kept");
             Assert.True(
-                normalized.RelayChord == new MouseChord(GestureButton.Right, Modifiers.Shift),
+                normalized.RelayChord == new InputChord(GestureButton.Right, Modifiers.Shift),
                 "duplicate returns to its free default");
             Assert.True(
-                normalized.CutChord == new MouseChord(GestureButton.Right, Modifiers.Control),
+                normalized.CutChord == new InputChord(GestureButton.Right, Modifiers.Control),
                 "invalid chord returns to default");
 
             var conflictingDefault = BlendifyOptions.Default with
             {
-                PanChord = new MouseChord(GestureButton.Right, Modifiers.Shift),
-                RelayChord = new MouseChord(GestureButton.Right, Modifiers.Shift),
+                PanChord = new InputChord(GestureButton.Right, Modifiers.Shift),
+                RelayChord = new InputChord(GestureButton.Right, Modifiers.Shift),
             };
             var resolved = conflictingDefault.Normalize();
             Assert.True(
-                resolved.PanChord == new MouseChord(GestureButton.Right, Modifiers.Shift),
+                resolved.PanChord == new InputChord(GestureButton.Right, Modifiers.Shift),
                 "custom pan kept");
             Assert.True(!resolved.RelayChord.IsBound, "conflicting default becomes unbound");
 
-            var unbound = (BlendifyOptions.Default with { RelayChord = MouseChord.Unbound }).Normalize();
+            var unbound = (BlendifyOptions.Default with { RelayChord = InputChord.Unbound }).Normalize();
             Assert.True(!unbound.RelayChord.IsBound, "unbound survives normalisation");
 
             var thresholds = (BlendifyOptions.Default with
@@ -187,12 +280,70 @@ namespace Blendify.Tests
             Assert.True(combo.IsInsertConnectSuppressed(Modifiers.Control | Modifiers.Shift | Modifiers.Alt), "all held");
         }
 
+        private static void ChordRecorderSimultaneous()
+        {
+            var recorder = new ChordRecorder();
+            recorder.MouseDown(GestureButton.Right, Modifiers.None);
+            recorder.Sync(Modifiers.Shift);
+            recorder.MouseUp(GestureButton.Right, Modifiers.Shift);
+            Assert.True(!recorder.IsIdle, "modifier still held");
+            recorder.Sync(Modifiers.None);
+            Assert.True(recorder.IsIdle && recorder.HasPrimary, "all inputs released");
+            Assert.True(
+                recorder.Recorded == new InputChord(GestureButton.Right, Modifiers.Shift),
+                "right button combined with modifier held together");
+
+            recorder = new ChordRecorder();
+            recorder.MouseDown(GestureButton.Right, Modifiers.None);
+            recorder.Sync(Modifiers.Shift);
+            recorder.Sync(Modifiers.None);
+            recorder.KeyDown(KeyK, Modifiers.None);
+            recorder.KeyUp(KeyK, Modifiers.None);
+            recorder.MouseUp(GestureButton.Right, Modifiers.None);
+            Assert.True(recorder.IsIdle, "overlap sequence released");
+            Assert.True(
+                recorder.Recorded == InputChord.Create(GestureButton.Right, Modifiers.None, new[] { KeyK }),
+                "inputs not held simultaneously are not merged");
+
+            recorder = new ChordRecorder();
+            recorder.KeyDown(KeyJ, Modifiers.None);
+            recorder.KeyDown(KeyK, Modifiers.None);
+            recorder.KeyUp(KeyJ, Modifiers.None);
+            recorder.KeyUp(KeyK, Modifiers.None);
+            Assert.True(recorder.Recorded.KeyTokens == "J+K", "simultaneous keys recorded together");
+
+            recorder = new ChordRecorder();
+            recorder.Sync(Modifiers.Shift);
+            recorder.Sync(Modifiers.None);
+            recorder.KeyDown(KeyK, Modifiers.None);
+            recorder.KeyUp(KeyK, Modifiers.None);
+            Assert.True(
+                recorder.Recorded == InputChord.Create(GestureButton.None, Modifiers.None, new[] { KeyK }),
+                "released modifier does not leak into a later chord");
+        }
+
+        private static void VanillaOverlap()
+        {
+            Assert.True(
+                VanillaMappings.FindOverlap(new InputChord(GestureButton.Middle, Modifiers.None))?.Contains("Radial menu") == true,
+                "middle click overlaps radial menu");
+            Assert.True(
+                VanillaMappings.FindOverlap(new InputChord(GestureButton.Right, Modifiers.Control))?.Contains("Zoom canvas") == true,
+                "ctrl+rmb overlaps zoom");
+            Assert.True(
+                VanillaMappings.FindOverlap(new InputChord(GestureButton.Left, Modifiers.None))?.Contains("Select") == true,
+                "left mouse overlaps selection");
+            Assert.True(
+                VanillaMappings.FindOverlap(new InputChord(GestureButton.Left, Modifiers.Alt)) == null,
+                "unused chord has no overlap");
+        }
+
         private static void Defaults()
         {
             var options = BlendifyOptions.Default;
             Assert.True(options.PanChord.IsBound, "pan bound");
-            Assert.True(options.RelayChord == new MouseChord(GestureButton.Right, Modifiers.Shift), "relay default");
-            Assert.True(options.CutChord == new MouseChord(GestureButton.Right, Modifiers.Control), "cut default");
+            Assert.True(options.RelayChord == new InputChord(GestureButton.Right, Modifiers.Shift), "relay default");
+            Assert.True(options.CutChord == new InputChord(GestureButton.Right, Modifiers.Control), "cut default");
             Assert.True(options.AutoInsertEnabled, "auto insert default");
             Assert.True(options.OpenSearchOnWireDropEnabled, "wire search default");
             Assert.True(options.AutoConnectCreatedComponent, "auto connect default");
