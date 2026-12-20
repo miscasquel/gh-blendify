@@ -6,6 +6,7 @@ using System.Collections.Generic;
 using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.Linq;
+using System.Reflection;
 using Grasshopper.Kernel;
 using Grasshopper.Kernel.Special;
 using Grasshopper.Kernel.Types;
@@ -24,6 +25,13 @@ namespace Blendify
     /// <summary>Document wire queries and mutations, mirroring Grasshopper's undo records.</summary>
     internal static class GhOps
     {
+        private static readonly Dictionary<(Type, Type), bool> GooConversions =
+            new Dictionary<(Type, Type), bool>();
+        private static readonly MethodInfo CastToMethod =
+            typeof(IGH_Goo).GetMethod(nameof(IGH_Goo.CastTo));
+
+        internal static readonly Func<Type, Type, bool> GooConverter = CanConvertGoo;
+
         public static Pen CreateWireHighlightPen(Color color)
             => new Pen(color, 3.5f)
             {
@@ -487,7 +495,66 @@ namespace Blendify
         }
 
         private static int CompatibilityScore(IGH_Param producer, IGH_Param consumer)
-            => SocketMatching.Score(producer?.Type, consumer?.Type, typeof(IGH_Goo));
+            => SocketMatching.Score(producer?.Type, consumer?.Type, typeof(IGH_Goo), GooConverter);
 
+        /// <summary>
+        /// Whether Grasshopper's goo casting accepts the producer type as the consumer type.
+        /// Mirrors the conversion fallback used by Grasshopper's data access.
+        /// </summary>
+        private static bool CanConvertGoo(Type producer, Type consumer)
+        {
+            if (producer == null || consumer == null || producer == consumer)
+                return false;
+            if (!typeof(IGH_Goo).IsAssignableFrom(producer))
+                return false;
+
+            var key = (producer, consumer);
+            lock (GooConversions)
+            {
+                if (GooConversions.TryGetValue(key, out bool cached))
+                    return cached;
+            }
+
+            bool convertible = false;
+            try
+            {
+                if (Activator.CreateInstance(producer) is IGH_Goo source)
+                {
+                    convertible = CanCastTo(source, consumer);
+                    if (!convertible
+                        && typeof(IGH_Goo).IsAssignableFrom(consumer)
+                        && !consumer.IsAbstract
+                        && !consumer.IsInterface
+                        && Activator.CreateInstance(consumer) is IGH_Goo target)
+                    {
+                        convertible = target.CastFrom(source);
+                    }
+                }
+            }
+            catch
+            {
+                convertible = false;
+            }
+
+            lock (GooConversions)
+                GooConversions[key] = convertible;
+            return convertible;
+        }
+
+        private static bool CanCastTo(IGH_Goo source, Type consumer)
+        {
+            if (CastToMethod == null || consumer.ContainsGenericParameters)
+                return false;
+            try
+            {
+                var method = CastToMethod.MakeGenericMethod(consumer);
+                object[] arguments = { consumer.IsValueType ? Activator.CreateInstance(consumer) : null };
+                return method.Invoke(source, arguments) is true;
+            }
+            catch
+            {
+                return false;
+            }
+        }
     }
 }

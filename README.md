@@ -85,9 +85,10 @@ with Rhino, so there is nothing else to install.
   dragging from an input, inputs when dragging from an output. The popup opens with a
   suggested list of those compatible objects before anything is typed (ordered by the
   same socket/core priority, then alphabetically); typing narrows the list as usual.
-  Types must match exactly or
-  be assignable in the wire's direction (generic sockets and unknown types also match);
-  exact types outrank compatible ones, socket aliases (matching parameter name or
+  Types must match exactly, be assignable in the wire's direction, or be castable by
+  Grasshopper between goo types (for example a Colour Swatch feeding a material input);
+  generic sockets and unknown types also match. Exact types outrank compatible ones,
+  socket aliases (matching parameter name or
   nickname, case-insensitive) add a 1.5× boost without outranking an exact type, and core
   Grasshopper libraries add another 1.5× by default. Auto-connect picks the
   highest-weighted compatible socket and wires it automatically. Hits are ordered with

@@ -408,8 +408,8 @@ namespace Blendify
             {
                 // Pulling from an input needs a producer, and vice versa.
                 int compatibility = _draggedFromInput
-                    ? SocketMatching.Score(port.Type, _draggedType, GenericType)
-                    : SocketMatching.Score(_draggedType, port.Type, GenericType);
+                    ? SocketMatching.Score(port.Type, _draggedType, GenericType, GhOps.GooConverter)
+                    : SocketMatching.Score(_draggedType, port.Type, GenericType, GhOps.GooConverter);
                 bool aliasMatch = SocketMatching.AliasMatch(_draggedAliases, port.Aliases);
                 if (SocketMatching.IsBetter(
                     compatibility,

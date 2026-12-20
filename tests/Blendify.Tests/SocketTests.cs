@@ -18,6 +18,7 @@ namespace Blendify.Tests
             tests.Add(("socket score exact and generic", ExactAndGeneric));
             tests.Add(("socket score directed assignable and fallback", AssignableAndFallback));
             tests.Add(("socket score null types", NullTypes));
+            tests.Add(("socket score converted types", ConvertedTypes));
             tests.Add(("socket compatibility predicate", Compatible));
             tests.Add(("search priority exact, alias and core", PriorityWeightDefault));
             tests.Add(("configurable socket ranking weights", ConfigurableWeights));
@@ -193,6 +194,45 @@ namespace Blendify.Tests
         {
             Assert.Equal(2, Score(null, typeof(Base)), "null producer");
             Assert.Equal(2, Score(typeof(Base), null), "null consumer");
+        }
+
+        private static void ConvertedTypes()
+        {
+            Func<Type, Type, bool> baseToOther = (p, c) => p == typeof(Base) && c == typeof(Other);
+            Assert.Equal(
+                3,
+                SocketMatching.Score(typeof(Base), typeof(Other), typeof(Generic), baseToOther),
+                "converted type is compatible");
+            Assert.Equal(
+                1,
+                SocketMatching.Score(typeof(Other), typeof(Base), typeof(Generic), baseToOther),
+                "conversion is directed");
+            Assert.True(
+                SocketMatching.IsCompatible(typeof(Base), typeof(Other), typeof(Generic), baseToOther),
+                "converted type reports compatible");
+            Assert.Equal(
+                1,
+                SocketMatching.Score(typeof(Base), typeof(Other), typeof(Generic), null),
+                "no converter keeps fallback");
+            Assert.True(
+                SocketMatching.IsBetter(3, true, 2, false, SocketRankingWeights.Default),
+                "alias boost raises a converted match");
+            Assert.True(
+                SocketMatching.PriorityWeight(100, 3, false, true, SocketRankingWeights.Default)
+                    > SocketMatching.PriorityWeight(100, 3, false, false, SocketRankingWeights.Default),
+                "converted match keeps alias weighting");
+
+            int calls = 0;
+            Func<Type, Type, bool> counting = (p, c) =>
+            {
+                calls++;
+                return true;
+            };
+            SocketMatching.Score(typeof(Base), typeof(Base), typeof(Generic), counting);
+            SocketMatching.Score(typeof(Derived), typeof(Base), typeof(Generic), counting);
+            SocketMatching.Score(typeof(Generic), typeof(Base), typeof(Generic), counting);
+            SocketMatching.Score(null, typeof(Base), typeof(Generic), counting);
+            Assert.Equal(0, calls, "converter skipped when an earlier match applies");
         }
     }
 }

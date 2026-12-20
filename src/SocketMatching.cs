@@ -41,7 +41,14 @@ namespace Blendify
         /// <param name="producer">Type of the data the output produces.</param>
         /// <param name="consumer">Type of the data the input consumes.</param>
         /// <param name="genericType">Open-ended wire type, e.g. Grasshopper's IGH_Goo.</param>
-        public static int Score(Type producer, Type consumer, Type genericType)
+        /// <param name="canConvert">
+        /// Optional check for types Grasshopper can cast in the wire's direction.
+        /// </param>
+        public static int Score(
+            Type producer,
+            Type consumer,
+            Type genericType,
+            Func<Type, Type, bool> canConvert = null)
         {
             if (producer == null || consumer == null)
                 return 2;
@@ -51,12 +58,18 @@ namespace Blendify
                 return 3;
             if (producer == genericType || consumer == genericType)
                 return 2;
+            if (canConvert != null && canConvert(producer, consumer))
+                return 3; // Castable types are compatible with the wire's target.
             return 1; // Grasshopper itself allows any connection; keep this as a last resort.
         }
 
         /// <summary>Whether a producer can feed a consumer without Grasshopper's fallback conversion.</summary>
-        public static bool IsCompatible(Type producer, Type consumer, Type genericType)
-            => Score(producer, consumer, genericType) >= 2;
+        public static bool IsCompatible(
+            Type producer,
+            Type consumer,
+            Type genericType,
+            Func<Type, Type, bool> canConvert = null)
+            => Score(producer, consumer, genericType, canConvert) >= 2;
 
         /// <summary>
         /// Whether two socket names or nicknames match, ignoring case and outer whitespace.
