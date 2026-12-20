@@ -30,15 +30,15 @@ The defaults are the gestures and values described below.
 
 - **Behaviour**: auto-insert, unconnected wire-drop search, auto-connect of the component
   created by that search, and compact profiler labels can each be switched off.
-- **Keymap**: rebind pan, relay and cut to any combination of keyboard keys, mouse
-  buttons and modifiers. Clicking *Change* records the inputs held together live and saves
+- **Keymap**: rebind pan, relay and cut to any combination of keyboard keys, one mouse
+  button and modifiers. Clicking *Change* records the inputs held together live and saves
   the binding when all inputs are released (`Esc` cancels). Keyboard-only chords run while
   the chord is held during a left-mouse drag; mouse bindings may also require held keys.
   When several bindings could match, the one requiring more keyboard keys wins; equally
   specific overlapping bindings are rejected. Binding a mouse button that Grasshopper
   normally uses replaces that stock input while the chord is active, and *Clear* returns
   it to Grasshopper. Binding status flags overlaps with stock Grasshopper inputs. The
-  suppress-auto-connect modifier (default `Alt`) is configurable from the
+  suppress-auto-connect setting (default `Alt`) is modifier-only and configurable from the
   `Ctrl`/`Shift`/`Alt` checkboxes.
 - **Vanilla Grasshopper**: reference list of Grasshopper's built-in canvas controls and
   current menu shortcuts read from the active editor, so overlaps with custom Blendify

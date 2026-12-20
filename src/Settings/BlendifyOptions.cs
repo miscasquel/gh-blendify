@@ -153,21 +153,20 @@ namespace Blendify
             return false;
         }
 
+        public static bool ChordsConflict(InputChord a, InputChord b)
+            => a.IsBound && b.IsBound
+                && (a == b
+                    || (a.Modifiers == b.Modifiers
+                        && a.RequiredButton == b.RequiredButton
+                        && a.KeyCount == b.KeyCount));
+
         public GestureAction? FindChordConflict(GestureAction action, InputChord chord)
         {
             if (!chord.IsBound)
                 return null;
             foreach (var candidate in KeymapActions)
             {
-                if (candidate == action)
-                    continue;
-                var other = GetChord(candidate);
-                if (!other.IsBound)
-                    continue;
-                if (other == chord
-                    || (other.Modifiers == chord.Modifiers
-                        && other.RequiredButton == chord.RequiredButton
-                        && other.KeyCount == chord.KeyCount))
+                if (candidate != action && ChordsConflict(GetChord(candidate), chord))
                     return candidate;
             }
             return null;
@@ -221,16 +220,28 @@ namespace Blendify
                 var chord = result.GetChord(action);
                 if (!chord.TryValidate(out _))
                     chord = defaults.GetChord(action);
-                if (chord.IsBound && used.Contains(chord))
+                if (ConflictsWithAny(used, chord))
                 {
                     var fallback = defaults.GetChord(action);
-                    chord = fallback.IsBound && !used.Contains(fallback) ? fallback : InputChord.Unbound;
+                    chord = fallback.IsBound && !ConflictsWithAny(used, fallback)
+                        ? fallback
+                        : InputChord.Unbound;
                 }
                 if (chord.IsBound)
                     used.Add(chord);
                 result = result.WithChord(action, chord);
             }
             return result;
+        }
+
+        private static bool ConflictsWithAny(List<InputChord> used, InputChord chord)
+        {
+            foreach (var existing in used)
+            {
+                if (ChordsConflict(existing, chord))
+                    return true;
+            }
+            return false;
         }
 
         private static Modifiers SanitizeSuppressModifiers(Modifiers modifiers)

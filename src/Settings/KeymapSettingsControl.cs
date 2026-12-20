@@ -34,7 +34,7 @@ namespace Blendify
                 table.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
 
             var info = InfoLabel(
-                "Click Change, then hold any combination of keys and mouse buttons. "
+                "Click Change, then hold any keys plus one mouse button. "
                 + "The binding is saved when all inputs are released; Esc cancels. "
                 + "Keyboard-only chords act while held during a left-mouse drag. "
                 + "Clear unbinds a gesture and leaves that input to Grasshopper.");
@@ -78,7 +78,7 @@ namespace Blendify
             {
                 AutoSize = true,
                 Margin = new Padding(0, 10, 0, 2),
-                Text = "Suppress auto-connect\nHold while dropping a node on a wire to leave its inputs unconnected.",
+                Text = "Suppress auto-connect (modifiers only)\nHold while dropping a node on a wire to leave its inputs unconnected.",
             });
             var suppressPanel = new FlowLayoutPanel
             {

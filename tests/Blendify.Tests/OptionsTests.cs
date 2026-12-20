@@ -272,6 +272,18 @@ namespace Blendify.Tests
             var unbound = (BlendifyOptions.Default with { RelayChord = InputChord.Unbound }).Normalize();
             Assert.True(!unbound.RelayChord.IsBound, "unbound survives normalisation");
 
+            var semantic = (BlendifyOptions.Default with
+            {
+                PanChord = InputChord.Create(GestureButton.Left, Modifiers.None, new[] { KeyK }),
+                CutChord = InputChord.Create(GestureButton.Left, Modifiers.None, new[] { KeyJ }),
+            }).Normalize();
+            Assert.True(
+                semantic.PanChord == InputChord.Create(GestureButton.Left, Modifiers.None, new[] { KeyK }),
+                "first chord of semantic conflict kept");
+            Assert.True(
+                semantic.CutChord == BlendifyOptions.Default.CutChord,
+                "semantic conflict falls back to free default");
+
             var thresholds = (BlendifyOptions.Default with
             {
                 ProfilerZeroMilliseconds = 20.0,
@@ -367,6 +379,15 @@ namespace Blendify.Tests
             Assert.True(
                 recorder.Recorded == InputChord.Create(GestureButton.None, Modifiers.None, new[] { KeyK }),
                 "released modifier does not leak into a later chord");
+
+            recorder = new ChordRecorder();
+            recorder.MouseDown(GestureButton.Left, Modifiers.None);
+            recorder.MouseDown(GestureButton.Right, Modifiers.None);
+            recorder.MouseUp(GestureButton.Right, Modifiers.None);
+            recorder.MouseUp(GestureButton.Left, Modifiers.None);
+            Assert.True(
+                recorder.Recorded == new InputChord(GestureButton.Left, Modifiers.None),
+                "only the first simultaneous mouse button is bound");
         }
 
         private static void VanillaOverlap()
