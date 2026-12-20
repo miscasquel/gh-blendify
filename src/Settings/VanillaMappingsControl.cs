@@ -54,20 +54,18 @@ namespace Blendify
 
             foreach (var mapping in mappings)
             {
-                var input = new Label
+                var input = RegisterWrap(new Label
                 {
                     AutoSize = true,
-                    MaximumSize = new Size(ContentWidth / 2, 0),
                     Margin = new Padding(0, 2, 8, 2),
                     Text = mapping.Input,
-                };
-                var action = new Label
+                }, 0.49f);
+                var action = RegisterWrap(new Label
                 {
                     AutoSize = true,
-                    MaximumSize = new Size(ContentWidth / 2, 0),
                     Margin = new Padding(0, 2, 0, 2),
                     Text = mapping.Action,
-                };
+                }, 0.49f);
                 table.Controls.Add(input, 0, row);
                 table.Controls.Add(action, 1, row);
                 row++;

@@ -25,8 +25,23 @@ namespace Blendify
                 true);
             BackColor = SystemColors.Control;
             TabStop = false;
-            MinimumSize = new Size(0, 64);
-            Size = new Size(290, 64);
+            UpdateMinimumHeight();
+        }
+
+        protected override void OnFontChanged(EventArgs e)
+        {
+            base.OnFontChanged(e);
+            UpdateMinimumHeight();
+            Invalidate();
+        }
+
+        private void UpdateMinimumHeight()
+        {
+            int lineHeight = Font?.Height ?? SystemFonts.MessageBoxFont?.Height ?? 13;
+            int height = Math.Max(48, lineHeight * 4 + 8);
+            MinimumSize = new Size(0, height);
+            if (Height < height)
+                Height = height;
         }
 
         public bool IsHealthy => Focused && Capture;

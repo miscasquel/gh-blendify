@@ -46,13 +46,12 @@ namespace Blendify
             Func<BlendifyOptions, bool> get,
             Func<BlendifyOptions, bool, BlendifyOptions> set)
         {
-            var box = new CheckBox
+            var box = RegisterWrap(new CheckBox
             {
                 AutoSize = true,
-                MaximumSize = new Size(ContentWidth, 0),
                 Margin = new Padding(0, 3, 0, 3),
                 Text = text,
-            };
+            });
             box.CheckedChanged += (s, e) =>
             {
                 if (Updating)
@@ -205,7 +204,7 @@ namespace Blendify
         private readonly List<(NumericUpDown Box, Func<BlendifyOptions, double> Get)> _boxes =
             new List<(NumericUpDown, Func<BlendifyOptions, double>)>();
 
-        protected static TableLayoutPanel CreateNumericTable(string infoText)
+        protected TableLayoutPanel CreateNumericTable(string infoText)
         {
             var table = CreateTable(2);
             table.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));

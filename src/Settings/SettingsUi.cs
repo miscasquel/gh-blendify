@@ -2,6 +2,7 @@
 // Copyright (C) 2026 miscasquel
 
 using System;
+using System.Collections.Generic;
 using System.Drawing;
 using System.Windows.Forms;
 
@@ -15,13 +16,18 @@ namespace Blendify
         private const int DefaultControlWidth = 312;
 
         private readonly bool _subscribedToSettings;
+        private readonly List<(Control Control, float Weight)> _wrappable =
+            new List<(Control Control, float Weight)>();
         private bool _saveErrorShown;
+        private bool _updatingWrap;
 
         protected bool Updating { get; private set; }
 
         protected SettingsControlBase(bool subscribeToSettings = true)
         {
+            AutoScaleDimensions = new SizeF(6F, 13F);
             AutoScaleMode = AutoScaleMode.Font;
+            AutoScroll = true;
             var font = SystemFonts.MessageBoxFont;
             if (font != null)
                 Font = font;
@@ -89,10 +95,49 @@ namespace Blendify
         {
             Controls.Add(table);
             Width = width;
-            int contentWidth = width - Padding.Horizontal;
+            ApplyWrapWidths();
+            int contentWidth = Math.Max(200, ClientSize.Width - Padding.Horizontal);
             table.Width = contentWidth;
             table.PerformLayout();
             Height = table.GetPreferredSize(new Size(contentWidth, 0)).Height + Padding.Vertical;
+        }
+
+        protected override void OnLayout(LayoutEventArgs e)
+        {
+            base.OnLayout(e);
+            ApplyWrapWidths();
+        }
+
+        protected T RegisterWrap<T>(T control, float weight = 1f)
+            where T : Control
+        {
+            _wrappable.Add((control, weight));
+            control.MaximumSize = new Size(ContentWidth, 0);
+            return control;
+        }
+
+        private void ApplyWrapWidths()
+        {
+            if (_updatingWrap || _wrappable.Count == 0)
+                return;
+            _updatingWrap = true;
+            try
+            {
+                int available = Math.Max(160, ClientSize.Width - Padding.Horizontal);
+                foreach (var entry in _wrappable)
+                {
+                    int width = Math.Max(
+                        80,
+                        (int)Math.Round(available * entry.Weight) - entry.Control.Margin.Horizontal);
+                    var maximum = new Size(width, 0);
+                    if (entry.Control.MaximumSize != maximum)
+                        entry.Control.MaximumSize = maximum;
+                }
+            }
+            finally
+            {
+                _updatingWrap = false;
+            }
         }
 
         protected static TableLayoutPanel CreateTable(int columns)
@@ -109,15 +154,14 @@ namespace Blendify
             };
         }
 
-        protected static Label InfoLabel(string text)
+        protected Label InfoLabel(string text)
         {
-            return new Label
+            return RegisterWrap(new Label
             {
                 AutoSize = true,
                 Margin = new Padding(0, 0, 0, 8),
-                MaximumSize = new Size(ContentWidth, 0),
                 Text = text,
-            };
+            });
         }
 
         protected static Label RowLabel(string text, int rightMargin = 12)

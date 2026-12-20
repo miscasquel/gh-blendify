@@ -44,13 +44,12 @@ namespace Blendify
             int row = 1;
             foreach (var action in BlendifyOptions.KeymapActions)
             {
-                var actionLabel = new Label
+                var actionLabel = RegisterWrap(new Label
                 {
                     AutoSize = true,
-                    MaximumSize = new Size(ContentWidth, 0),
                     Margin = new Padding(0, 8, 0, 1),
                     Text = BlendifyOptions.ActionName(action) + "\n" + BlendifyOptions.ActionDescription(action),
-                };
+                });
                 var bindingLabel = new Label
                 {
                     AutoSize = true,
@@ -75,13 +74,12 @@ namespace Blendify
                 row++;
             }
 
-            var suppressLabel = new Label
+            var suppressLabel = RegisterWrap(new Label
             {
                 AutoSize = true,
-                MaximumSize = new Size(ContentWidth, 0),
                 Margin = new Padding(0, 10, 0, 2),
                 Text = "Suppress auto-connect\nHold while dropping a node on a wire to leave its inputs unconnected.",
-            };
+            });
             var suppressPanel = new FlowLayoutPanel
             {
                 AutoSize = true,
