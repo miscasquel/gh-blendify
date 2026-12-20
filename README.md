@@ -181,10 +181,12 @@ src/
     BlendifyOptions.cs         preference model, action metadata, normalization
     InputChord.cs              chord types, numeric key codes and parsing
     InputMapping.cs            WinForms/physical input mapping and display names
-    BlendifySettings.cs        simple key=value persistence and change broadcast
+    BlendifySettings.cs        settings lifecycle and change broadcast
+    SettingsStore.cs           key=value file format, atomic write, tolerant parse
     SettingsCategory.cs        native Grasshopper Settings category and frontends
     SettingsUi.cs              shared settings base, layout and live-update plumbing
     ChordRecorder.cs           pure simultaneous-input recording state
+    CaptureSession.cs          pure capture event forwarding and completion state
     KeymapSettingsControl.cs   gesture bindings, capture surface and suppress modifier
     OptionsSettingsControls.cs behaviour, colour, profiler, search and vanilla panels
     VanillaMappings.cs         stock canvas controls and overlap lookup

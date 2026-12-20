@@ -14,6 +14,8 @@ namespace Blendify.Tests
             GeometryTests.Register(tests);
             SocketTests.Register(tests);
             OptionsTests.Register(tests);
+            SettingsStoreTests.Register(tests);
+            CaptureSessionTests.Register(tests);
 
             int failed = 0;
             foreach (var test in tests)

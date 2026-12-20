@@ -16,9 +16,8 @@ namespace Blendify
         private readonly CaptureSurface _surface = new CaptureSurface();
         private readonly Timer _timer = new Timer { Interval = 25 };
         private GestureAction? _capturing;
-        private ChordRecorder _recorder;
+        private CaptureSession _session;
         private Form _form;
-        private InputChord _preview = InputChord.Unbound;
         public KeymapSettingsControl()
         {
             var table = CreateTable(3);
@@ -142,8 +141,8 @@ namespace Blendify
         {
             StopCapture();
             _capturing = action;
-            _recorder = new ChordRecorder();
-            _preview = InputChord.Unbound;
+            _session = new CaptureSession(InputMapping.GetHeldModifiers);
+            _session.Begin();
             foreach (var pair in _rows)
                 pair.Value.Change.Text = pair.Key == action ? "Press input…" : "Change…";
             ShowProgress(InputChord.Unbound);
@@ -179,7 +178,8 @@ namespace Blendify
             }
             var action = _capturing;
             _capturing = null;
-            _recorder = null;
+            _session?.Cancel();
+            _session = null;
             _surface.EndCapture();
             if (!action.HasValue) return;
             foreach (var pair in _rows) pair.Value.Change.Text = "Change…";
@@ -202,14 +202,14 @@ namespace Blendify
             e.Handled = true;
             e.SuppressKeyPress = true;
             if (e.KeyCode == Keys.Escape) { CancelCapture(); return; }
-            _recorder.KeyDown((int)e.KeyCode, InputMapping.GetHeldModifiers());
+            _session.KeyDown((int)e.KeyCode);
             AfterInput();
         }
         private void OnKeyUp(object sender, KeyEventArgs e)
         {
             if (_capturing == null) return;
             e.Handled = true;
-            _recorder.KeyUp((int)e.KeyCode, InputMapping.GetHeldModifiers());
+            _session.KeyUp((int)e.KeyCode);
             AfterInput();
         }
         private void HandleMouse(MouseButtons button, bool down)
@@ -217,23 +217,22 @@ namespace Blendify
             if (_capturing == null) return;
             var gesture = InputMapping.ToGestureButton(button);
             if (gesture == GestureButton.None) return;
-            if (down) _recorder.MouseDown(gesture, InputMapping.GetHeldModifiers());
-            else _recorder.MouseUp(gesture, InputMapping.GetHeldModifiers());
+            if (down) _session.MouseDown(gesture);
+            else _session.MouseUp(gesture);
             AfterInput();
         }
         private void Tick()
         {
             if (_capturing == null) return;
             if (!_surface.IsHealthy) { CancelCapture(Interrupted); return; }
-            _recorder.Sync(InputMapping.GetHeldModifiers());
+            _session.Tick();
             AfterInput();
         }
         private void AfterInput()
         {
             if (_capturing == null) return;
-            var preview = _recorder.Recorded;
-            if (preview != _preview) { _preview = preview; ShowProgress(preview); }
-            if (_recorder.IsIdle && _recorder.HasPrimary) CompleteCapture(_recorder.Recorded);
+            if (_session.TryPreview(out var preview)) ShowProgress(preview);
+            if (_session.IsComplete) CompleteCapture(_session.Finish());
         }
         private void CompleteCapture(InputChord chord)
         {
