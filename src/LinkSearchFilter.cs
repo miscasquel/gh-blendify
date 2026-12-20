@@ -11,7 +11,6 @@ using Grasshopper;
 using Grasshopper.GUI.Canvas;
 using Grasshopper.Kernel;
 using Grasshopper.Kernel.Special;
-using Grasshopper.Kernel.Types;
 
 namespace Blendify
 {
@@ -25,17 +24,11 @@ namespace Blendify
     /// </summary>
     internal sealed class LinkSearchFilter
     {
-        private static readonly Type GenericType = typeof(IGH_Goo);
         private static readonly BridgeInfo Bridge = BridgeInfo.TryCreate();
-        private static readonly Dictionary<Guid, SocketSignature> ProxySignatures =
-            new Dictionary<Guid, SocketSignature>();
-        private static readonly Dictionary<Guid, bool> CoreLibraries =
-            new Dictionary<Guid, bool>();
 
         // Grasshopper's dialog refuses to insert a hit while its search box is empty.
         // A zero-width character keeps the visible box blank but passes that check.
         private const string EmptyQuerySentinel = "\u200B";
-        private const double SuggestionWeight = 1.0;
 
         private readonly GH_PopupSearchDialog _dialog;
         private readonly TextBox _searchBox;
@@ -43,6 +36,7 @@ namespace Blendify
         private readonly string[] _draggedAliases;
         private readonly bool _draggedFromInput;
         private bool _updatingText;
+        private SearchTicket _pending;
 
         private LinkSearchFilter(
             GH_PopupSearchDialog dialog,
@@ -86,6 +80,7 @@ namespace Blendify
             {
                 searchBox.TextChanged -= filter.OnTextChanged;
                 dialog.Load -= filter.OnDialogLoad;
+                filter.CancelPending();
             };
         }
 
@@ -164,8 +159,16 @@ namespace Blendify
             }
         }
 
+        private void CancelPending()
+        {
+            var pending = _pending;
+            _pending = null;
+            pending?.Cancel();
+        }
+
         private void Disable()
         {
+            CancelPending();
             _searchBox.TextChanged -= OnTextChanged;
             _dialog.Load -= OnDialogLoad;
             try
@@ -191,36 +194,89 @@ namespace Blendify
 
         private void ApplyFilter()
         {
+            CancelPending();
             var hitList = Bridge.GetHitList(_dialog);
             if (hitList == null)
                 return;
 
             string query = (_searchBox.Text ?? string.Empty)
                 .Replace(EmptyQuerySentinel, string.Empty);
-            var ranked = new List<RankedHit>();
+            var ticket = new SearchTicket();
+            _pending = ticket;
+            var request = new SearchRequest
+            {
+                DraggedType = _draggedType,
+                DraggedAliases = _draggedAliases,
+                DraggedFromInput = _draggedFromInput,
+                Weights = BlendifySettings.Current.Ranking,
+                Limit = ResultLimit,
+            };
+
             if (!HasQueryText(query))
             {
-                AddSuggestions(ranked);
+                request.Suggestions = true;
+                hitList.Clear();
+                _dialog.SetMessage("Loading suggestions…");
             }
             else
             {
-                bool implied = Bridge.IsImplied(_dialog);
+                request.Query = query;
+                request.Implied = Bridge.IsImplied(_dialog);
+                var nativeHits = new List<NativeHit>();
                 foreach (var hit in hitList)
                 {
-                    var candidate = RankHit(hit);
-                    if (candidate.HasValue)
-                        ranked.Add(candidate.Value);
+                    if (hit == null)
+                        continue;
+                    nativeHits.Add(new NativeHit(
+                        hit,
+                        Bridge.GetProxy(hit),
+                        Bridge.GetCluster(hit),
+                        Bridge.GetWeight(hit)));
                 }
-
-                if (!implied)
-                    AddSearchHits(ranked, hitList);
+                request.NativeHits = nativeHits.ToArray();
+                hitList.Clear();
+                _dialog.SetMessage("Searching…");
             }
 
-            ranked.Sort((a, b) => CompareRank(b, a));
-            int limit = ResultLimit;
-            if (ranked.Count > limit)
-                ranked.RemoveRange(limit, ranked.Count - limit);
+            SearchEngine.Submit(request, ticket, result => PostToUi(() => ApplyResult(ticket, result)));
+        }
 
+        private void ApplyResult(SearchTicket ticket, RankedHit[] ranked)
+        {
+            try
+            {
+                if (!ReferenceEquals(_pending, ticket) || ticket.IsCancelled || _dialog.IsDisposed)
+                    return;
+                _pending = null;
+                if (ranked == null)
+                {
+                    Disable();
+                    return;
+                }
+
+                var hitList = Bridge.GetHitList(_dialog);
+                if (hitList != null)
+                    PopulateHits(hitList, ranked);
+            }
+            catch
+            {
+                Disable();
+            }
+        }
+
+        private void PostToUi(Action action)
+        {
+            try
+            {
+                _dialog.BeginInvoke(action);
+            }
+            catch (InvalidOperationException)
+            {
+            }
+        }
+
+        private void PopulateHits(IList hitList, RankedHit[] ranked)
+        {
             hitList.Clear();
             foreach (var candidate in ranked)
             {
@@ -241,251 +297,8 @@ namespace Blendify
             _dialog.ClearMessage();
         }
 
-        private void AddSuggestions(List<RankedHit> ranked)
-        {
-            var proxies = Instances.ComponentServer.ObjectProxies;
-            if (proxies == null)
-                return;
-
-            var seen = new HashSet<Guid>();
-            foreach (var proxy in proxies)
-            {
-                if (proxy == null || proxy.Exposure == GH_Exposure.hidden
-                    || !seen.Add(proxy.Guid))
-                    continue;
-
-                var candidate = MakeProxyRank(proxy, null, SuggestionWeight);
-                if (candidate.HasValue)
-                    ranked.Add(candidate.Value);
-            }
-        }
-
         private static int ResultLimit
             => Math.Min(Math.Max(CentralSettings.CanvasMaxSearchResults, 3), 30);
-
-        private void AddSearchHits(List<RankedHit> ranked, IList existingHits)
-        {
-            string text = (_searchBox.Text ?? string.Empty)
-                .Replace(EmptyQuerySentinel, string.Empty)
-                .Trim();
-            if (text.Length == 0)
-                return;
-
-            int equals = text.IndexOf('=');
-            if (equals > 0)
-                text = text.Substring(0, equals);
-
-            var terms = text.Split(new[] { ' ' }, StringSplitOptions.RemoveEmptyEntries);
-            if (terms.Length == 0)
-                return;
-
-            IGH_ObjectProxy[] results = null;
-            double[] weights = null;
-            Instances.ComponentServer.FindObjects(terms, int.MaxValue, ref results, ref weights);
-            if (results == null)
-                return;
-
-            var existing = new HashSet<Guid>();
-            foreach (var hit in existingHits)
-            {
-                var proxy = Bridge.GetProxy(hit);
-                if (proxy != null)
-                    existing.Add(proxy.Guid);
-            }
-
-            int limit = ResultLimit;
-            int worstIndex = ranked.Count >= limit ? WorstIndex(ranked) : -1;
-            for (int i = 0; i < results.Length; i++)
-            {
-                double weight = weights != null && i < weights.Length ? weights[i] : 0.0;
-                if (worstIndex >= 0
-                    && SocketMatching.MaximumPriorityWeight(weight, BlendifySettings.Current.Ranking)
-                        < ranked[worstIndex].Priority)
-                    break; // Results are ordered by raw weight; later ones cannot enter the top.
-
-                var proxy = results[i];
-                if (proxy == null || existing.Contains(proxy.Guid))
-                    continue;
-
-                var candidate = MakeProxyRank(proxy, null, weight);
-                if (!candidate.HasValue)
-                    continue;
-                if (worstIndex >= 0 && CompareRank(candidate.Value, ranked[worstIndex]) <= 0)
-                    continue;
-
-                var hit = candidate.Value with { Hit = Bridge.CreateProxyHit(weight, proxy) };
-                existing.Add(proxy.Guid);
-                if (worstIndex >= 0)
-                {
-                    ranked[worstIndex] = hit;
-                    worstIndex = WorstIndex(ranked);
-                }
-                else
-                {
-                    ranked.Add(hit);
-                    if (ranked.Count == limit)
-                        worstIndex = WorstIndex(ranked);
-                }
-            }
-        }
-
-        private static int WorstIndex(List<RankedHit> ranked)
-        {
-            int worst = 0;
-            for (int i = 1; i < ranked.Count; i++)
-            {
-                if (CompareRank(ranked[i], ranked[worst]) < 0)
-                    worst = i;
-            }
-            return worst;
-        }
-
-        private static int CompareRank(RankedHit a, RankedHit b)
-        {
-            int result = a.Priority.CompareTo(b.Priority);
-            if (result != 0)
-                return result;
-            result = a.Compatibility.CompareTo(b.Compatibility);
-            if (result != 0)
-                return result;
-            result = a.CoreLibrary.CompareTo(b.CoreLibrary);
-            if (result != 0)
-                return result;
-            result = a.MatchWeight.CompareTo(b.MatchWeight);
-            if (result != 0)
-                return result;
-            // Earlier alphabetically wins: CompareRank treats higher values as better.
-            return string.Compare(b.Name, a.Name, StringComparison.OrdinalIgnoreCase);
-        }
-
-        private RankedHit? MakeProxyRank(IGH_ObjectProxy proxy, object hit, double weight)
-        {
-            var match = MatchSignature(GetProxySignature(proxy));
-            if (match.Compatibility < 2)
-                return null;
-            bool core = IsCoreLibrary(proxy);
-            return new RankedHit(
-                hit,
-                proxy,
-                match.Compatibility,
-                core,
-                weight,
-                SocketMatching.PriorityWeight(
-                    weight, match.Compatibility, core, match.AliasMatch, BlendifySettings.Current.Ranking),
-                proxy.Desc?.Name ?? string.Empty);
-        }
-
-        private RankedHit? RankHit(object hit)
-        {
-            var proxy = Bridge.GetProxy(hit);
-            if (proxy != null)
-                return MakeProxyRank(proxy, hit, Bridge.GetWeight(hit));
-
-            var cluster = Bridge.GetCluster(hit);
-            if (cluster == null)
-                return null;
-            var match = MatchSignature(BuildSignature(cluster));
-            if (match.Compatibility < 2)
-                return null;
-            double weight = Bridge.GetWeight(hit);
-            return new RankedHit(
-                hit,
-                null,
-                match.Compatibility,
-                false,
-                weight,
-                SocketMatching.PriorityWeight(
-                    weight, match.Compatibility, false, match.AliasMatch, BlendifySettings.Current.Ranking),
-                cluster.NickName ?? string.Empty);
-        }
-
-        private SocketMatch MatchSignature(SocketSignature signature)
-        {
-            int bestCompatibility = 0;
-            bool bestAliasMatch = false;
-            var ports = _draggedFromInput ? signature.Outputs : signature.Inputs;
-            foreach (var port in ports)
-            {
-                // Pulling from an input needs a producer, and vice versa.
-                int compatibility = _draggedFromInput
-                    ? SocketMatching.Score(port.Type, _draggedType, GenericType, GhOps.GooConverter)
-                    : SocketMatching.Score(_draggedType, port.Type, GenericType, GhOps.GooConverter);
-                bool aliasMatch = SocketMatching.AliasMatch(_draggedAliases, port.Aliases);
-                if (SocketMatching.IsBetter(
-                    compatibility,
-                    aliasMatch,
-                    bestCompatibility,
-                    bestAliasMatch,
-                    BlendifySettings.Current.Ranking))
-                {
-                    bestCompatibility = compatibility;
-                    bestAliasMatch = aliasMatch;
-                }
-            }
-            return new SocketMatch(bestCompatibility, bestAliasMatch);
-        }
-
-        private static bool IsCoreLibrary(IGH_ObjectProxy proxy)
-        {
-            if (CoreLibraries.TryGetValue(proxy.LibraryGuid, out var core))
-                return core;
-            core = Instances.ComponentServer.FindAssembly(proxy.LibraryGuid)?.IsCoreLibrary == true;
-            CoreLibraries[proxy.LibraryGuid] = core;
-            return core;
-        }
-
-        private static SocketSignature GetProxySignature(IGH_ObjectProxy proxy)
-        {
-            if (ProxySignatures.TryGetValue(proxy.Guid, out var signature))
-                return signature;
-
-            IGH_DocumentObject instance = null;
-            try
-            {
-                instance = proxy.CreateInstance();
-            }
-            catch
-            {
-            }
-            signature = instance == null ? SocketSignature.Empty : BuildSignature(instance);
-            ProxySignatures[proxy.Guid] = signature;
-            return signature;
-        }
-
-        private static SocketSignature BuildSignature(IGH_DocumentObject obj)
-        {
-            var inputs = new List<SocketPort>();
-            var outputs = new List<SocketPort>();
-            switch (obj)
-            {
-                case IGH_Component component:
-                    if (component.Params != null)
-                    {
-                        foreach (var input in component.Params.Input)
-                        {
-                            if (input != null)
-                                inputs.Add(new SocketPort(input.Type, GhOps.SocketAliases(input)));
-                        }
-                        foreach (var output in component.Params.Output)
-                        {
-                            if (output != null)
-                                outputs.Add(new SocketPort(output.Type, GhOps.SocketAliases(output)));
-                        }
-                    }
-                    break;
-
-                case IGH_Param param:
-                {
-                    var aliases = GhOps.SocketAliases(param);
-                    if (GhOps.HasGrip(param, false))
-                        inputs.Add(new SocketPort(param.Type, aliases));
-                    if (GhOps.HasGrip(param, true))
-                        outputs.Add(new SocketPort(param.Type, aliases));
-                    break;
-                }
-            }
-            return new SocketSignature(inputs.ToArray(), outputs.ToArray());
-        }
 
         private void LayoutHits(IList hitList)
         {
@@ -498,25 +311,6 @@ namespace Blendify
                 Bridge.SetRegion(hitList[i], new Rectangle(0, y, width, height));
             }
             Bridge.SelectFirst(_dialog);
-        }
-
-        private readonly record struct RankedHit(
-            object Hit,
-            IGH_ObjectProxy Proxy,
-            int Compatibility,
-            bool CoreLibrary,
-            double MatchWeight,
-            double Priority,
-            string Name);
-
-        private readonly record struct SocketMatch(int Compatibility, bool AliasMatch);
-
-        private readonly record struct SocketPort(Type Type, string[] Aliases);
-
-        private readonly record struct SocketSignature(SocketPort[] Inputs, SocketPort[] Outputs)
-        {
-            public static readonly SocketSignature Empty =
-                new SocketSignature(Array.Empty<SocketPort>(), Array.Empty<SocketPort>());
         }
 
         private sealed class BridgeInfo

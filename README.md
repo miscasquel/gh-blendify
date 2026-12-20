@@ -166,6 +166,8 @@ src/
   CanvasHooks.cs               attaches a CanvasState to every GH_Canvas
   CanvasState.cs               gesture routing + search popups
   LinkSearchFilter.cs          filters link-search hits by socket compatibility
+  SearchEngine.cs              background search index, ranking and cache lifecycle
+  SearchCacheStore.cs          versioned binary cache for the search catalog
   GhOps.cs                     wire queries, insertion, connect/cut with undo
   WireGeometry.cs              pure wire curve, bounds and stroke hit geometry
   SocketMatching.cs            directed socket compatibility and search-result priority

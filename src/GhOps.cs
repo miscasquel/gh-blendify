@@ -2,6 +2,7 @@
 // Copyright (C) 2026 miscasquel
 
 using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Drawing;
 using System.Drawing.Drawing2D;
@@ -25,8 +26,10 @@ namespace Blendify
     /// <summary>Document wire queries and mutations, mirroring Grasshopper's undo records.</summary>
     internal static class GhOps
     {
-        private static readonly Dictionary<(Type, Type), bool> GooConversions =
-            new Dictionary<(Type, Type), bool>();
+        private static readonly ConcurrentDictionary<(Type, Type), Lazy<bool>> GooConversions =
+            new ConcurrentDictionary<(Type, Type), Lazy<bool>>();
+        private static readonly ConcurrentDictionary<Type, Lazy<MethodInfo>> CastToMethods =
+            new ConcurrentDictionary<Type, Lazy<MethodInfo>>();
         private static readonly MethodInfo CastToMethod =
             typeof(IGH_Goo).GetMethod(nameof(IGH_Goo.CastTo));
 
@@ -508,52 +511,65 @@ namespace Blendify
             if (!typeof(IGH_Goo).IsAssignableFrom(producer))
                 return false;
 
-            var key = (producer, consumer);
-            lock (GooConversions)
-            {
-                if (GooConversions.TryGetValue(key, out bool cached))
-                    return cached;
-            }
+            return GooConversions.GetOrAdd(
+                (producer, consumer),
+                key => new Lazy<bool>(() => ComputeGooConversion(key.Item1, key.Item2))).Value;
+        }
 
-            bool convertible = false;
+        internal static bool ComputeGooConversion(Type producer, Type consumer)
+        {
+            if (producer == null || consumer == null || producer == consumer)
+                return false;
+            if (!typeof(IGH_Goo).IsAssignableFrom(producer))
+                return false;
             try
             {
                 if (Activator.CreateInstance(producer) is IGH_Goo source)
                 {
-                    convertible = CanCastTo(source, consumer);
-                    if (!convertible
-                        && typeof(IGH_Goo).IsAssignableFrom(consumer)
+                    if (CanCastTo(source, consumer))
+                        return true;
+                    if (typeof(IGH_Goo).IsAssignableFrom(consumer)
                         && !consumer.IsAbstract
                         && !consumer.IsInterface
                         && Activator.CreateInstance(consumer) is IGH_Goo target)
-                    {
-                        convertible = target.CastFrom(source);
-                    }
+                        return target.CastFrom(source);
                 }
             }
             catch
             {
-                convertible = false;
             }
-
-            lock (GooConversions)
-                GooConversions[key] = convertible;
-            return convertible;
+            return false;
         }
 
         private static bool CanCastTo(IGH_Goo source, Type consumer)
         {
             if (CastToMethod == null || consumer.ContainsGenericParameters)
                 return false;
+            var method = CastToMethods.GetOrAdd(
+                consumer,
+                type => new Lazy<MethodInfo>(() => CreateCastToMethod(type))).Value;
+            if (method == null)
+                return false;
             try
             {
-                var method = CastToMethod.MakeGenericMethod(consumer);
                 object[] arguments = { consumer.IsValueType ? Activator.CreateInstance(consumer) : null };
                 return method.Invoke(source, arguments) is true;
             }
             catch
             {
                 return false;
+            }
+        }
+
+        private static MethodInfo CreateCastToMethod(Type consumer)
+        {
+            try
+            {
+                return CastToMethod.MakeGenericMethod(consumer);
+            }
+            catch
+            {
+                return null;
             }
         }
     }
