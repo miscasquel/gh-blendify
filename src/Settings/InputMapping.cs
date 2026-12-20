@@ -1,8 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 miscasquel
+
 using System.Collections.Generic;
 using System.Runtime.InteropServices;
 using System.Windows.Forms;
+
 namespace Blendify
 {
     /// <summary>Maps WinForms/physical input state onto keymap types and display names.</summary>
@@ -10,6 +12,7 @@ namespace Blendify
     {
         [DllImport("user32.dll")]
         private static extern short GetAsyncKeyState(int virtualKey);
+
         public static Modifiers ToModifiers(Keys keys)
         {
             Modifiers modifiers = Modifiers.None;
@@ -18,6 +21,7 @@ namespace Blendify
             if ((keys & Keys.Alt) != Keys.None) modifiers |= Modifiers.Alt;
             return modifiers;
         }
+
         public static GestureButton ToGestureButton(MouseButtons button) => button switch
         {
             MouseButtons.Left => GestureButton.Left,
@@ -25,8 +29,10 @@ namespace Blendify
             MouseButtons.Right => GestureButton.Right,
             _ => GestureButton.None,
         };
+
         public static bool IsKeyDown(int virtualKey)
             => InputChord.IsValidKey(virtualKey) && (GetAsyncKeyState(virtualKey) & 0x8000) != 0;
+
         public static Modifiers GetHeldModifiers()
         {
             var modifiers = ToModifiers(Control.ModifierKeys);
@@ -35,12 +41,14 @@ namespace Blendify
             if ((GetAsyncKeyState(0x12) & 0x8000) != 0) modifiers |= Modifiers.Alt;
             return modifiers;
         }
+
         public static InputChord? ShortcutChord(Keys keys)
         {
             Keys key = keys & Keys.KeyCode;
             if (key == Keys.None) return null;
             return InputChord.Create(GestureButton.None, ToModifiers(keys), new[] { (int)key });
         }
+
         public static string Describe(InputChord chord)
         {
             if (!chord.IsBound) return "Unbound";
@@ -56,6 +64,7 @@ namespace Blendify
             else if (chord.Button == GestureButton.Right) parts.Add("RMB");
             return string.Join("+", parts);
         }
+
         private static string KeyName(int virtualKey)
         {
             Keys key = (Keys)virtualKey;

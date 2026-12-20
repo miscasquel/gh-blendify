@@ -1,32 +1,33 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 miscasquel
+
 using System;
 using System.Collections.Generic;
+
 namespace Blendify
 {
     internal readonly record struct VanillaMapping(string Input, string Action, InputChord[] Chords);
+
     /// <summary>Stock Grasshopper canvas controls for overlap reference only.</summary>
     internal static class VanillaMappings
     {
+        private static VanillaMapping M(string input, string action, params InputChord[] chords)
+            => new VanillaMapping(input, action, chords);
+
         public static readonly IReadOnlyList<VanillaMapping> CanvasControls = new[]
         {
-            new VanillaMapping("Left drag", "Select, move objects and drag wires",
-                new[] { new InputChord(GestureButton.Left, Modifiers.None) }),
-            new VanillaMapping("Left double-click", "Open component search",
-                new[] { new InputChord(GestureButton.Left, Modifiers.None) }),
-            new VanillaMapping("Right click", "Context menu",
-                new[] { new InputChord(GestureButton.Right, Modifiers.None) }),
-            new VanillaMapping("Right drag", "Pan canvas",
-                new[] { new InputChord(GestureButton.Right, Modifiers.None) }),
-            new VanillaMapping("Ctrl + Right drag", "Zoom canvas",
-                new[] { new InputChord(GestureButton.Right, Modifiers.Control) }),
-            new VanillaMapping("Mouse wheel", "Zoom canvas", Array.Empty<InputChord>()),
-            new VanillaMapping("Middle click", "Radial menu",
-                new[] { new InputChord(GestureButton.Middle, Modifiers.None) }),
-            new VanillaMapping("Space", "Radial menu / link search (Rhino 9 wire-drag search)",
-                new[] { InputChord.Create(GestureButton.None, Modifiers.None, new[] { 0x20 }) }),
-            new VanillaMapping("Alt + wire drop", "Insert Relay on an empty drop (Rhino 9)", Array.Empty<InputChord>()),
+            M("Left drag", "Select, move objects and drag wires", new InputChord(GestureButton.Left, Modifiers.None)),
+            M("Left double-click", "Open component search", new InputChord(GestureButton.Left, Modifiers.None)),
+            M("Right click", "Context menu", new InputChord(GestureButton.Right, Modifiers.None)),
+            M("Right drag", "Pan canvas", new InputChord(GestureButton.Right, Modifiers.None)),
+            M("Ctrl + Right drag", "Zoom canvas", new InputChord(GestureButton.Right, Modifiers.Control)),
+            M("Mouse wheel", "Zoom canvas"),
+            M("Middle click", "Radial menu", new InputChord(GestureButton.Middle, Modifiers.None)),
+            M("Space", "Radial menu / link search (Rhino 9 wire-drag search)",
+                InputChord.Create(GestureButton.None, Modifiers.None, new[] { 0x20 })),
+            M("Alt + wire drop", "Insert Relay on an empty drop (Rhino 9)"),
         };
+
         public static string FindOverlap(InputChord chord, IEnumerable<VanillaMapping> mappings)
         {
             if (!chord.IsBound || mappings == null) return null;

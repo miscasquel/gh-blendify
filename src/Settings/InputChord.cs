@@ -1,29 +1,38 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 miscasquel
+
 using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Text;
+
 namespace Blendify
 {
     [Flags]
     internal enum Modifiers { None = 0, Control = 1, Shift = 2, Alt = 4 }
+
     internal enum GestureButton { None = 0, Left, Middle, Right }
+
     /// <summary>Modifiers, any keyboard keys and at most one mouse button.</summary>
     internal readonly record struct InputChord
     {
         internal const Modifiers ModifierMask = Modifiers.Control | Modifiers.Shift | Modifiers.Alt;
+
         public GestureButton Button { get; init; }
         public Modifiers Modifiers { get; init; }
         public string KeyCodes { get; init; }
+
         public InputChord(GestureButton button, Modifiers modifiers) : this(button, modifiers, "") { }
+
         private InputChord(GestureButton button, Modifiers modifiers, string keyCodes)
         {
             Button = button;
             Modifiers = modifiers & ModifierMask;
             KeyCodes = keyCodes ?? "";
         }
+
         public static InputChord Unbound => new InputChord(GestureButton.None, Modifiers.None);
+
         public static InputChord Create(GestureButton button, Modifiers modifiers, IEnumerable<int> virtualKeys)
         {
             var codes = new List<int>();
@@ -39,31 +48,32 @@ namespace Blendify
             }
             return new InputChord(button, modifiers, text.ToString());
         }
+
         public bool IsBound => Button != GestureButton.None || KeyCodes.Length > 0;
+
         public GestureButton RequiredButton
             => Button != GestureButton.None ? Button : IsBound ? GestureButton.Left : GestureButton.None;
+
         public int KeyCount => ParseKeys().Length;
+
         public bool Matches(GestureButton button, Modifiers modifiers, Func<int, bool> isKeyDown)
         {
             if (!IsBound || Modifiers != (modifiers & ModifierMask)) return false;
             int[] keys = ParseKeys();
-            foreach (int key in keys)
-                if (isKeyDown == null || !isKeyDown(key)) return false;
-            if (Button != GestureButton.None) return Button == button;
-            return keys.Length > 0 && button == GestureButton.Left;
+            foreach (int key in keys) if (isKeyDown == null || !isKeyDown(key)) return false;
+            return Button != GestureButton.None ? Button == button : keys.Length > 0 && button == GestureButton.Left;
         }
+
         public bool TryValidate(out string error)
         {
             error = null;
             if (Modifiers != (Modifiers & ModifierMask)) { error = "Unsupported modifier key."; return false; }
-            if (KeyCodes.Length > 0 && ParseKeys().Length != KeyCodes.Split(',').Length)
-            { error = "Unsupported key."; return false; }
-            if (Button < GestureButton.None || Button > GestureButton.Right)
-            { error = "Unsupported mouse button."; return false; }
-            if (!IsBound && Modifiers != Modifiers.None)
-            { error = "Include a key or mouse button."; return false; }
+            if (KeyCodes.Length > 0 && ParseKeys().Length != KeyCodes.Split(',').Length) { error = "Unsupported key."; return false; }
+            if (Button < GestureButton.None || Button > GestureButton.Right) { error = "Unsupported mouse button."; return false; }
+            if (!IsBound && Modifiers != Modifiers.None) { error = "Include a key or mouse button."; return false; }
             return true;
         }
+
         private int[] ParseKeys()
         {
             if (KeyCodes.Length == 0) return Array.Empty<int>();
@@ -74,6 +84,7 @@ namespace Blendify
                     && IsValidKey(key)) keys.Add(key);
             return keys.ToArray();
         }
+
         internal static bool IsValidKey(int virtualKey)
         {
             if (virtualKey <= 0 || virtualKey >= 255) return false;
@@ -86,8 +97,10 @@ namespace Blendify
                     return true;
             }
         }
+
         public override string ToString()
             => !IsBound ? "None" : Button + "|" + Modifiers + "|" + KeyCodes;
+
         public static bool TryParse(string text, out InputChord chord)
         {
             chord = Unbound;

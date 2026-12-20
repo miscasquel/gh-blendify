@@ -11,6 +11,7 @@ namespace Blendify
         public BlendifySettingsCategory() : base("Blendify", (Bitmap)null) { }
         public override string Description => "Blendify gestures, behaviours, colours, profiler thresholds and search weights";
     }
+
     public abstract class BlendifyFrontendBase : IGH_SettingFrontend
     {
         public string Category => "Blendify";
@@ -24,30 +25,35 @@ namespace Blendify
         public override IEnumerable<string> Keywords => new[] { "Blendify", "Behaviour", "Search", "Profiler" };
         public override Control SettingsUI() => new BehaviourSettingsControl();
     }
+
     public sealed class BlendifyColoursFrontend : BlendifyFrontendBase
     {
         public override string Name => "Colours";
         public override IEnumerable<string> Keywords => new[] { "Blendify", "Colour", "Highlight", "Relay", "Cut" };
         public override Control SettingsUI() => new ColourSettingsControl();
     }
+
     public sealed class BlendifyKeymapFrontend : BlendifyFrontendBase
     {
         public override string Name => "Keymap";
         public override IEnumerable<string> Keywords => new[] { "Blendify", "Keymap", "Shortcuts", "Mouse" };
         public override Control SettingsUI() => new KeymapSettingsControl();
     }
+
     public sealed class BlendifyProfilerFrontend : BlendifyFrontendBase
     {
         public override string Name => "Profiler";
         public override IEnumerable<string> Keywords => new[] { "Blendify", "Profiler", "Timing", "Threshold" };
         public override Control SettingsUI() => new ProfilerSettingsControl();
     }
+
     public sealed class BlendifySearchFrontend : BlendifyFrontendBase
     {
         public override string Name => "Search ranking";
         public override IEnumerable<string> Keywords => new[] { "Blendify", "Search", "Ranking", "Weights" };
         public override Control SettingsUI() => new SearchRankingSettingsControl();
     }
+
     public sealed class BlendifyVanillaFrontend : BlendifyFrontendBase
     {
         public override string Name => "Vanilla Grasshopper";

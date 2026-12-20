@@ -15,6 +15,7 @@ namespace Blendify.Tests
         {
             tests.Add(("capture session forwards surface events", Forwarding));
             tests.Add(("capture session cancel and completion", CancelAndComplete));
+            tests.Add(("capture session simultaneous and sequential inputs", Inputs));
         }
 
         private static void Forwarding()
@@ -37,6 +38,40 @@ namespace Blendify.Tests
             held = Modifiers.None;
             Assert.True(session.Tick(), "tick forwarded");
             Assert.True(session.IsComplete, "release completes session");
+        }
+
+
+        private static void Inputs()
+        {
+            Modifiers held = Modifiers.None;
+            var session = new CaptureSession(() => held);
+            session.Begin();
+            session.KeyDown(KeyJ);
+            session.KeyDown(KeyK);
+            Assert.True(session.TryPreview(out var preview) && preview.KeyCodes == "74,75", "multiple keys together");
+            session.KeyUp(KeyJ);
+            session.KeyUp(KeyK);
+            Assert.True(session.IsComplete, "keys complete");
+
+            session.Begin();
+            session.MouseDown(GestureButton.Left);
+            session.MouseDown(GestureButton.Right);
+            session.MouseUp(GestureButton.Right);
+            session.MouseUp(GestureButton.Left);
+            Assert.True(session.IsComplete, "buttons complete");
+            Assert.True(session.Finish() == new InputChord(GestureButton.Left, Modifiers.None), "first button kept");
+
+            session.Begin();
+            held = Modifiers.Shift;
+            session.Tick();
+            held = Modifiers.None;
+            session.Tick();
+            session.KeyDown(KeyK);
+            session.KeyUp(KeyK);
+            Assert.True(session.IsComplete, "modifier-only release does not leak");
+            Assert.True(
+                session.Finish() == InputChord.Create(GestureButton.None, Modifiers.None, new[] { KeyK }),
+                "sequence does not merge");
         }
 
         private static void CancelAndComplete()

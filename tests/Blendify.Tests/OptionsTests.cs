@@ -17,7 +17,6 @@ namespace Blendify.Tests
             tests.Add(("input chord matching and conflicts", ChordMatching));
             tests.Add(("options normalisation", Normalization));
             tests.Add(("suppress insert-connect modifier", SuppressModifier));
-            tests.Add(("chord recorder simultaneous inputs", ChordRecorderSimultaneous));
             tests.Add(("vanilla Grasshopper overlap lookup", VanillaOverlap));
             tests.Add(("keymap defaults and action metadata", Defaults));
         }
@@ -284,52 +283,6 @@ namespace Blendify.Tests
             var combo = options with { SuppressInsertConnectModifiers = Modifiers.Control | Modifiers.Shift };
             Assert.True(!combo.IsInsertConnectSuppressed(Modifiers.Control), "all required needed");
             Assert.True(combo.IsInsertConnectSuppressed(Modifiers.Control | Modifiers.Shift | Modifiers.Alt), "all held");
-        }
-        private static void ChordRecorderSimultaneous()
-        {
-            var recorder = new ChordRecorder();
-            recorder.MouseDown(GestureButton.Right, Modifiers.None);
-            recorder.Sync(Modifiers.Shift);
-            recorder.MouseUp(GestureButton.Right, Modifiers.Shift);
-            Assert.True(!recorder.IsIdle, "modifier still held");
-            recorder.Sync(Modifiers.None);
-            Assert.True(recorder.IsIdle && recorder.HasPrimary, "released");
-            Assert.True(
-                recorder.Recorded == new InputChord(GestureButton.Right, Modifiers.Shift),
-                "button and modifier recorded together");
-            recorder = new ChordRecorder();
-            recorder.MouseDown(GestureButton.Right, Modifiers.None);
-            recorder.Sync(Modifiers.Shift);
-            recorder.Sync(Modifiers.None);
-            recorder.KeyDown(KeyK, Modifiers.None);
-            recorder.KeyUp(KeyK, Modifiers.None);
-            recorder.MouseUp(GestureButton.Right, Modifiers.None);
-            Assert.True(recorder.IsIdle, "overlap released");
-            Assert.True(
-                recorder.Recorded == InputChord.Create(GestureButton.Right, Modifiers.None, new[] { KeyK }),
-                "non-simultaneous inputs not merged");
-            recorder = new ChordRecorder();
-            recorder.KeyDown(KeyJ, Modifiers.None);
-            recorder.KeyDown(KeyK, Modifiers.None);
-            recorder.KeyUp(KeyJ, Modifiers.None);
-            recorder.KeyUp(KeyK, Modifiers.None);
-            Assert.True(recorder.Recorded.KeyCodes == "74,75", "simultaneous keys recorded");
-            recorder = new ChordRecorder();
-            recorder.Sync(Modifiers.Shift);
-            recorder.Sync(Modifiers.None);
-            recorder.KeyDown(KeyK, Modifiers.None);
-            recorder.KeyUp(KeyK, Modifiers.None);
-            Assert.True(
-                recorder.Recorded == InputChord.Create(GestureButton.None, Modifiers.None, new[] { KeyK }),
-                "released modifier does not leak");
-            recorder = new ChordRecorder();
-            recorder.MouseDown(GestureButton.Left, Modifiers.None);
-            recorder.MouseDown(GestureButton.Right, Modifiers.None);
-            recorder.MouseUp(GestureButton.Right, Modifiers.None);
-            recorder.MouseUp(GestureButton.Left, Modifiers.None);
-            Assert.True(
-                recorder.Recorded == new InputChord(GestureButton.Left, Modifiers.None),
-                "first mouse button kept");
         }
         private static void VanillaOverlap()
         {

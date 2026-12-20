@@ -1,10 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 miscasquel
-
 using System;
 using System.IO;
 using Grasshopper;
-
 namespace Blendify
 {
     /// <summary>Process-wide Blendify preferences and change notification.</summary>
@@ -14,11 +12,9 @@ namespace Blendify
         private static BlendifyOptions _current = BlendifyOptions.Default;
         private static string _path;
         private static bool _loaded;
-
         public static BlendifyOptions Current => _current;
         public static string LastSaveError { get; private set; }
         public static event Action Changed;
-
         public static void Load()
         {
             if (_loaded) return;

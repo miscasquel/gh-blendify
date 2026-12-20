@@ -10,6 +10,7 @@ using Grasshopper.GUI;
 namespace Blendify
 {
     /// <summary>Reads the active editor's menu shortcuts for mirror and overlap reference.</summary>
+
     internal static class GrasshopperMenuShortcuts
     {
         public static IReadOnlyList<VanillaMapping> GetCurrent()

@@ -1,9 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 miscasquel
+
 using System;
 using System.Collections.Generic;
 using System.Drawing;
 using System.Windows.Forms;
+
 namespace Blendify
 {
     /// <summary>Edits gesture bindings and the hold-to-suppress modifier.</summary>
@@ -18,6 +20,7 @@ namespace Blendify
         private GestureAction? _capturing;
         private CaptureSession _session;
         private Form _form;
+
         public KeymapSettingsControl()
         {
             var table = CreateTable(3);
@@ -35,8 +38,7 @@ namespace Blendify
             {
                 var label = new Label
                 {
-                    AutoSize = true, MaximumSize = new Size(ContentWidth, 0),
-                    Margin = new Padding(0, 8, 0, 1),
+                    AutoSize = true, MaximumSize = new Size(ContentWidth, 0), Margin = new Padding(0, 8, 0, 1),
                     Text = BlendifyOptions.ActionName(action) + "\n" + BlendifyOptions.ActionDescription(action),
                 };
                 var binding = new Label { AutoSize = true, Anchor = AnchorStyles.Left, Margin = new Padding(0, 4, 8, 4) };
@@ -53,8 +55,7 @@ namespace Blendify
             }
             Add(new Label
             {
-                AutoSize = true, MaximumSize = new Size(ContentWidth, 0),
-                Margin = new Padding(0, 10, 0, 2),
+                AutoSize = true, MaximumSize = new Size(ContentWidth, 0), Margin = new Padding(0, 10, 0, 2),
                 Text = "Suppress auto-connect (modifiers only)\nHold while dropping a node on a wire to leave its inputs unconnected.",
             }, 0, row++, 3);
             var suppress = new FlowLayoutPanel
@@ -78,16 +79,18 @@ namespace Blendify
             _surface.Margin = new Padding(0, 2, 0, 0);
             Add(_surface, 0, row, 3);
             FinishLayout(table);
+
             _surface.KeyDown += OnKeyDown;
             _surface.KeyUp += OnKeyUp;
             _surface.KeyPress += (s, e) => { if (_capturing != null) e.Handled = true; };
             _surface.MouseDown += (s, e) => HandleMouse(e.Button, true);
             _surface.MouseUp += (s, e) => HandleMouse(e.Button, false);
-            _surface.MouseCaptureChanged += (s, e) => InterruptIfUnhealthy();
-            _surface.LostFocus += (s, e) => InterruptIfUnhealthy();
+            _surface.MouseCaptureChanged += (s, e) => { if (_capturing != null && !_surface.IsHealthy) CancelCapture(Interrupted); };
+            _surface.LostFocus += (s, e) => { if (_capturing != null && !_surface.IsHealthy) CancelCapture(Interrupted); };
             _timer.Tick += (s, e) => Tick();
             RefreshFromSettings();
         }
+
         protected override void RefreshFromSettings() => RunUpdate(() =>
         {
             var o = BlendifySettings.Current;
@@ -104,6 +107,7 @@ namespace Blendify
             _shift.Checked = (suppress & Modifiers.Shift) != 0;
             _alt.Checked = (suppress & Modifiers.Alt) != 0;
         });
+
         private void OnSuppressChanged()
         {
             if (Updating) return;
@@ -120,6 +124,7 @@ namespace Blendify
             Apply(o => o with { SuppressInsertConnectModifiers = m });
             SetStatus("Suppress modifier updated.", false);
         }
+
         private void ResetKeymap()
         {
             StopCapture();
@@ -131,12 +136,14 @@ namespace Blendify
             });
             SetStatus("Keymap reset to defaults.", false);
         }
+
         private void ClearBinding(GestureAction action)
         {
             StopCapture();
             Apply(o => o.WithChord(action, InputChord.Unbound));
             SetStatus(BlendifyOptions.ActionName(action) + " unbound; Grasshopper handles that input again.", false);
         }
+
         private void BeginCapture(GestureAction action)
         {
             StopCapture();
@@ -156,18 +163,17 @@ namespace Blendify
             if (_form != null) _form.Deactivate += OnFormDeactivate;
             _timer.Start();
         }
+
         private void ShowProgress(InputChord chord)
         {
             if (_capturing == null) return;
-            if (!chord.IsBound)
-            {
-                SetStatus(
-                    "Hold any keys and/or mouse buttons for " + BlendifyOptions.ActionName(_capturing.Value)
-                    + ". Release all inputs to save; Esc cancels.", false);
-                return;
-            }
-            SetStatus("Recording " + InputMapping.Describe(chord) + " — release all inputs to save, Esc cancels.", false);
+            string text = !chord.IsBound
+                ? "Hold any keys and/or mouse buttons for " + BlendifyOptions.ActionName(_capturing.Value)
+                    + ". Release all inputs to save; Esc cancels."
+                : "Recording " + InputMapping.Describe(chord) + " — release all inputs to save, Esc cancels.";
+            SetStatus(text, false);
         }
+
         private void StopCapture()
         {
             _timer.Stop();
@@ -185,17 +191,15 @@ namespace Blendify
             foreach (var pair in _rows) pair.Value.Change.Text = "Change…";
             if (_rows.TryGetValue(action.Value, out var row)) row.Change.Focus();
         }
+
         private void CancelCapture(string error = null)
         {
             if (_capturing == null) return;
             StopCapture();
             SetStatus(error ?? "Binding unchanged.", error != null);
         }
+
         private void OnFormDeactivate(object sender, EventArgs e) => CancelCapture();
-        private void InterruptIfUnhealthy()
-        {
-            if (_capturing != null && !_surface.IsHealthy) CancelCapture(Interrupted);
-        }
         private void OnKeyDown(object sender, KeyEventArgs e)
         {
             if (_capturing == null) return;
@@ -205,6 +209,7 @@ namespace Blendify
             _session.KeyDown((int)e.KeyCode);
             AfterInput();
         }
+
         private void OnKeyUp(object sender, KeyEventArgs e)
         {
             if (_capturing == null) return;
@@ -212,6 +217,7 @@ namespace Blendify
             _session.KeyUp((int)e.KeyCode);
             AfterInput();
         }
+
         private void HandleMouse(MouseButtons button, bool down)
         {
             if (_capturing == null) return;
@@ -221,6 +227,7 @@ namespace Blendify
             else _session.MouseUp(gesture);
             AfterInput();
         }
+
         private void Tick()
         {
             if (_capturing == null) return;
@@ -228,12 +235,14 @@ namespace Blendify
             _session.Tick();
             AfterInput();
         }
+
         private void AfterInput()
         {
             if (_capturing == null) return;
             if (_session.TryPreview(out var preview)) ShowProgress(preview);
             if (_session.IsComplete) CompleteCapture(_session.Finish());
         }
+
         private void CompleteCapture(InputChord chord)
         {
             if (_capturing == null) return;
@@ -255,69 +264,49 @@ namespace Blendify
             if (!string.IsNullOrEmpty(overlap)) message += " Overlaps vanilla Grasshopper: " + overlap + ".";
             SetStatus(message, false);
         }
+
         private void SetStatus(string text, bool error) => _surface.SetMessage(text, error);
+
         protected override void Dispose(bool disposing)
         {
-            if (disposing)
-            {
-                StopCapture();
-                _timer.Dispose();
-            }
+            if (disposing) { StopCapture(); _timer.Dispose(); }
             base.Dispose(disposing);
         }
+
         private sealed class CaptureSurface : Control
         {
-            private bool _recording;
             public CaptureSurface()
             {
                 SetStyle(ControlStyles.Selectable | ControlStyles.UserPaint
                     | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer, true);
                 BackColor = SystemColors.Control;
                 TabStop = false;
-                UpdateHeight();
+                MinimumSize = new Size(0, 64);
             }
+
             public bool IsHealthy => Focused && Capture;
+
             public bool BeginCapture()
             {
-                _recording = true;
                 Invalidate();
                 Select();
-                if (!Focus()) { _recording = false; Invalidate(); return false; }
+                if (!Focus()) { Invalidate(); return false; }
                 Capture = true;
                 if (!Capture || !Focused) { EndCapture(); return false; }
                 Invalidate();
                 return true;
             }
-            public void EndCapture()
-            {
-                if (Capture) Capture = false;
-                if (_recording) { _recording = false; Invalidate(); }
-            }
-            public void SetMessage(string text, bool error)
-            {
-                Text = text ?? "";
-                ForeColor = error ? Color.Firebrick : SystemColors.GrayText;
-                Invalidate();
-            }
-            protected override void OnFontChanged(EventArgs e)
-            {
-                base.OnFontChanged(e);
-                UpdateHeight();
-                Invalidate();
-            }
-            private void UpdateHeight()
-            {
-                int line = Font?.Height ?? SystemFonts.MessageBoxFont?.Height ?? 13;
-                int height = Math.Max(48, line * 4 + 8);
-                MinimumSize = new Size(0, height);
-                if (Height < height) Height = height;
-            }
-            protected override bool IsInputKey(Keys keyData) => _recording || base.IsInputKey(keyData);
+
+            public void EndCapture() { if (Capture) Capture = false; Invalidate(); }
+            public void SetMessage(string text, bool error) { Text = text ?? ""; ForeColor = error ? Color.Firebrick : SystemColors.GrayText; Invalidate(); }
+
+            protected override bool IsInputKey(Keys keyData) => true;
+
             protected override void OnPaint(PaintEventArgs e)
             {
                 base.OnPaint(e);
                 var bounds = ClientRectangle;
-                if (_recording)
+                if (Focused && Capture)
                 {
                     using (var pen = new Pen(SystemColors.Highlight))
                         e.Graphics.DrawRectangle(pen, 0, 0, Math.Max(0, Width - 1), Math.Max(0, Height - 1));

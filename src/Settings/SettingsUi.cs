@@ -25,6 +25,7 @@ namespace Blendify
             if (subscribe) BlendifySettings.Changed += HandleSettingsChanged;
         }
         protected virtual void RefreshFromSettings() { }
+
         protected void RunUpdate(Action action)
         {
             bool previous = Updating;
@@ -32,6 +33,7 @@ namespace Blendify
             try { action(); }
             finally { Updating = previous; }
         }
+
         protected void Apply(Func<BlendifyOptions, BlendifyOptions> change)
         {
             if (Updating) return;
@@ -40,6 +42,7 @@ namespace Blendify
             _saveErrorShown = true;
             ShowSaveError();
         }
+
         protected void ShowSaveError()
         {
             string message = "Blendify could not save preferences: " + BlendifySettings.LastSaveError;
@@ -47,6 +50,7 @@ namespace Blendify
             if (owner != null) MessageBox.Show(owner, message, "Blendify", MessageBoxButtons.OK, MessageBoxIcon.Warning);
             else MessageBox.Show(message, "Blendify", MessageBoxButtons.OK, MessageBoxIcon.Warning);
         }
+
         protected void FinishLayout(TableLayoutPanel table, int width = 312)
         {
             Controls.Add(table);
@@ -56,6 +60,7 @@ namespace Blendify
             table.PerformLayout();
             Height = table.GetPreferredSize(new Size(contentWidth, 0)).Height + Padding.Vertical;
         }
+
         protected static TableLayoutPanel CreateTable(int columns)
         {
             var table = new TableLayoutPanel
@@ -86,6 +91,7 @@ namespace Blendify
             Text = text,
             UseVisualStyleBackColor = true,
         };
+
         protected static void AddResetButton(
             TableLayoutPanel table, int row, string text, Action reset, int columnSpan = 2)
         {
@@ -95,6 +101,7 @@ namespace Blendify
             table.Controls.Add(button, 0, row);
             if (columnSpan > 1) table.SetColumnSpan(button, columnSpan);
         }
+
         private void HandleSettingsChanged()
         {
             if (IsDisposed || Disposing) return;

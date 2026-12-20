@@ -32,6 +32,7 @@ namespace Blendify
         {
             GestureAction.PanCanvas, GestureAction.InsertRelay, GestureAction.CutWires,
         };
+
         public static string ActionName(GestureAction action) => action switch
         {
             GestureAction.PanCanvas => "Pan canvas",
@@ -46,6 +47,7 @@ namespace Blendify
             GestureAction.CutWires => "Stroke across wires to cut them.",
             _ => "",
         };
+
         public InputChord GetChord(GestureAction action) => action switch
         {
             GestureAction.PanCanvas => PanChord,
@@ -60,6 +62,7 @@ namespace Blendify
             GestureAction.CutWires => this with { CutChord = chord },
             _ => this,
         };
+
         public bool TryMatchChord(
             GestureButton button, Modifiers modifiers, Func<int, bool> isKeyDown, out GestureAction action)
         {
@@ -85,6 +88,7 @@ namespace Blendify
             action = default;
             return false;
         }
+
         public static bool ChordsConflict(InputChord a, InputChord b)
             => a.IsBound && b.IsBound
                 && (a == b || (a.Modifiers == b.Modifiers
@@ -101,6 +105,7 @@ namespace Blendify
             var required = SuppressInsertConnectModifiers & InputChord.ModifierMask;
             return required != Modifiers.None && (held & required) == required;
         }
+
         public BlendifyOptions Normalize()
         {
             var d = Default;
@@ -149,6 +154,7 @@ namespace Blendify
             var masked = modifiers & InputChord.ModifierMask;
             return masked == Modifiers.None ? Default.SuppressInsertConnectModifiers : masked;
         }
+
         private static double Threshold(double value, double fallback)
             => double.IsNaN(value) || double.IsInfinity(value) || value < 0.0 ? fallback : Math.Min(value, MaxThreshold);
         private static Color ColorValue(Color value, Color fallback)

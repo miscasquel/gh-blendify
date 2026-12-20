@@ -1,15 +1,18 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 miscasquel
+
 using System;
 using System.Collections.Generic;
 using System.Drawing;
 using System.Windows.Forms;
+
 namespace Blendify
 {
     internal sealed class BehaviourSettingsControl : SettingsControlBase
     {
         private readonly List<(CheckBox Box, Func<BlendifyOptions, bool> Get)> _checks =
             new List<(CheckBox, Func<BlendifyOptions, bool>)>();
+
         public BehaviourSettingsControl()
         {
             var table = CreateTable(1);
@@ -26,41 +29,39 @@ namespace Blendify
             FinishLayout(table);
             RefreshFromSettings();
         }
-        private void AddCheck(
-            TableLayoutPanel table, int row, string text,
+
+        private void AddCheck(TableLayoutPanel table, int row, string text,
             Func<BlendifyOptions, bool> get, Func<BlendifyOptions, bool, BlendifyOptions> set)
         {
             var box = new CheckBox
             {
-                AutoSize = true,
-                MaximumSize = new Size(ContentWidth, 0),
-                Margin = new Padding(0, 3, 0, 3),
-                Text = text,
+                AutoSize = true, MaximumSize = new Size(ContentWidth, 0),
+                Margin = new Padding(0, 3, 0, 3), Text = text,
             };
-            box.CheckedChanged += (s, e) =>
-            {
-                if (!Updating) { bool value = box.Checked; Apply(o => set(o, value)); }
-            };
+            box.CheckedChanged += (s, e) => { if (!Updating) { bool value = box.Checked; Apply(o => set(o, value)); } };
             table.Controls.Add(box, 0, row);
             _checks.Add((box, get));
         }
+
         private void ResetAll()
         {
-            var result = MessageBox.Show(
-                FindForm(), "Reset all Blendify preferences to their defaults?",
+            var result = MessageBox.Show(FindForm(), "Reset all Blendify preferences to their defaults?",
                 "Blendify", MessageBoxButtons.OKCancel, MessageBoxIcon.Question);
             if (result == DialogResult.OK && !BlendifySettings.ResetAll()) ShowSaveError();
         }
+
         protected override void RefreshFromSettings() => RunUpdate(() =>
         {
             var options = BlendifySettings.Current;
             foreach (var entry in _checks) entry.Box.Checked = entry.Get(options);
         });
     }
+
     internal sealed class ColourSettingsControl : SettingsControlBase
     {
         private readonly List<(Button Swatch, Func<BlendifyOptions, Color> Get)> _swatches =
             new List<(Button, Func<BlendifyOptions, Color>)>();
+
         public ColourSettingsControl()
         {
             var table = CreateTable(2);
@@ -79,15 +80,15 @@ namespace Blendify
             FinishLayout(table);
             RefreshFromSettings();
         }
-        private void AddRow(
-            TableLayoutPanel table, int row, string name,
+
+        private void AddRow(TableLayoutPanel table, int row, string name,
             Func<BlendifyOptions, Color> get, Func<BlendifyOptions, Color, BlendifyOptions> set)
         {
             var caption = new Label { AutoSize = true, Anchor = AnchorStyles.Left, Margin = new Padding(0, 4, 12, 4), Text = name };
             var swatch = new Button
             {
-                Width = 105, Height = 25, FlatStyle = FlatStyle.Flat,
-                Margin = new Padding(6, 2, 0, 2), TextAlign = ContentAlignment.MiddleCenter, UseVisualStyleBackColor = false,
+                Width = 105, Height = 25, FlatStyle = FlatStyle.Flat, Margin = new Padding(6, 2, 0, 2),
+                TextAlign = ContentAlignment.MiddleCenter, UseVisualStyleBackColor = false,
             };
             swatch.FlatAppearance.BorderColor = SystemColors.ControlDark;
             swatch.Click += (s, e) =>
@@ -103,6 +104,7 @@ namespace Blendify
             table.Controls.Add(swatch, 1, row);
             _swatches.Add((swatch, get));
         }
+
         private void ResetColours()
         {
             var d = BlendifyOptions.Default;
@@ -113,6 +115,7 @@ namespace Blendify
                 InsertHighlightColor = d.InsertHighlightColor,
             });
         }
+
         protected override void RefreshFromSettings() => RunUpdate(() =>
         {
             var options = BlendifySettings.Current;
@@ -126,10 +129,12 @@ namespace Blendify
             }
         });
     }
+
     internal abstract class NumericSettingsControlBase : SettingsControlBase
     {
         private readonly List<(NumericUpDown Box, Func<BlendifyOptions, double> Get)> _boxes =
             new List<(NumericUpDown, Func<BlendifyOptions, double>)>();
+
         protected TableLayoutPanel CreateNumericTable(string infoText)
         {
             var table = CreateTable(2);
@@ -138,8 +143,8 @@ namespace Blendify
             table.SetColumnSpan(info, 2);
             return table;
         }
-        protected void AddNumericRow(
-            TableLayoutPanel table, int row, string label,
+
+        protected void AddNumericRow(TableLayoutPanel table, int row, string label,
             int decimals, decimal min, decimal max, decimal increment,
             Func<BlendifyOptions, double> get, Func<BlendifyOptions, double, BlendifyOptions> set)
         {
@@ -149,25 +154,23 @@ namespace Blendify
                 DecimalPlaces = decimals, Minimum = min, Maximum = max, Increment = increment,
                 Width = 85, Margin = new Padding(6, 2, 0, 2), TextAlign = HorizontalAlignment.Right,
             };
-            box.ValueChanged += (s, e) =>
-            {
-                if (!Updating) { double value = (double)box.Value; Apply(o => set(o, value)); }
-            };
+            box.ValueChanged += (s, e) => { if (!Updating) { double value = (double)box.Value; Apply(o => set(o, value)); } };
             table.Controls.Add(caption, 0, row);
             table.Controls.Add(box, 1, row);
             _boxes.Add((box, get));
         }
+
         protected override void RefreshFromSettings() => RunUpdate(() =>
         {
             var options = BlendifySettings.Current;
             foreach (var entry in _boxes)
             {
                 decimal value = (decimal)entry.Get(options);
-                value = Math.Min(entry.Box.Maximum, Math.Max(entry.Box.Minimum, value));
-                entry.Box.Value = value;
+                entry.Box.Value = Math.Min(entry.Box.Maximum, Math.Max(entry.Box.Minimum, value));
             }
         });
     }
+
     internal sealed class ProfilerSettingsControl : NumericSettingsControlBase
     {
         public ProfilerSettingsControl()
@@ -196,6 +199,7 @@ namespace Blendify
             RefreshFromSettings();
         }
     }
+
     internal sealed class SearchRankingSettingsControl : NumericSettingsControlBase
     {
         public SearchRankingSettingsControl()
@@ -220,9 +224,11 @@ namespace Blendify
             RefreshFromSettings();
         }
     }
+
     internal sealed class VanillaSettingsControl : SettingsControlBase
     {
         private readonly Font _boldFont;
+
         public VanillaSettingsControl() : base(false)
         {
             _boldFont = new Font(Font, FontStyle.Bold);
@@ -244,8 +250,7 @@ namespace Blendify
             {
                 var unavailable = new Label
                 {
-                    AutoSize = true, MaximumSize = new Size(ContentWidth, 0),
-                    Margin = new Padding(0, 10, 0, 2),
+                    AutoSize = true, MaximumSize = new Size(ContentWidth, 0), Margin = new Padding(0, 10, 0, 2),
                     Text = "Grasshopper menu shortcuts are unavailable while no editor is active.",
                 };
                 table.Controls.Add(unavailable, 0, row);
@@ -253,8 +258,8 @@ namespace Blendify
             }
             FinishLayout(table);
         }
-        private int AddSection(
-            TableLayoutPanel table, int row, string title, IReadOnlyList<VanillaMapping> mappings)
+
+        private int AddSection(TableLayoutPanel table, int row, string title, IReadOnlyList<VanillaMapping> mappings)
         {
             var header = new Label { AutoSize = true, Font = _boldFont, Margin = new Padding(0, 10, 0, 3), Text = title };
             table.Controls.Add(header, 0, row++);
@@ -277,6 +282,7 @@ namespace Blendify
             }
             return row;
         }
+
         protected override void Dispose(bool disposing)
         {
             if (disposing) _boldFont.Dispose();

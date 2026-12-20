@@ -1,20 +1,17 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 miscasquel
-
 using System;
 using System.Collections.Generic;
 using System.Drawing;
 using System.Globalization;
 using System.IO;
 using System.Text;
-
 namespace Blendify
 {
     /// <summary>Simple key=value settings file with atomic writes and tolerant parsing.</summary>
     internal static class SettingsStore
     {
         public static BlendifyOptions Load(string path) => Parse(ReadValues(path));
-
         public static void Save(string path, BlendifyOptions o)
         {
             string directory = Path.GetDirectoryName(path);
@@ -56,7 +53,6 @@ namespace Blendify
                 throw;
             }
         }
-
         private static Dictionary<string, string> ReadValues(string path)
         {
             var values = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
@@ -101,17 +97,21 @@ namespace Blendify
 
         private static string Read(Dictionary<string, string> v, string key)
             => v.TryGetValue(key, out string value) ? value : null;
+
         private static InputChord Chord(Dictionary<string, string> v, string key, InputChord fallback)
             => InputChord.TryParse(Read(v, key), out var chord) ? chord : fallback;
-        private static bool Bool(Dictionary<string, string> v, string key, bool fallback)
+       private static bool Bool(Dictionary<string, string> v, string key, bool fallback)
             => bool.TryParse(Read(v, key), out bool value) ? value : fallback;
+
         private static int Int(Dictionary<string, string> v, string key, int fallback)
             => int.TryParse(Read(v, key), NumberStyles.Integer, CultureInfo.InvariantCulture, out int value) ? value : fallback;
-        private static double Double(Dictionary<string, string> v, string key, double fallback)
+       private static double Double(Dictionary<string, string> v, string key, double fallback)
             => double.TryParse(Read(v, key), NumberStyles.Float, CultureInfo.InvariantCulture, out double value) ? value : fallback;
+
         private static Color ColorValue(Dictionary<string, string> v, string key, Color fallback)
             => int.TryParse(Read(v, key), NumberStyles.HexNumber, CultureInfo.InvariantCulture, out int argb)
                 ? Color.FromArgb(argb) : fallback;
+
         private static string F(double value) => value.ToString("R", CultureInfo.InvariantCulture);
         private static string Hex(Color color) => color.ToArgb().ToString("X8", CultureInfo.InvariantCulture);
     }
