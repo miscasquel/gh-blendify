@@ -23,9 +23,10 @@ left-drag selection, double-click search, `Ctrl+Z` undo (all Blendify edits are 
 Blendify also adds a **Blendify** category to Grasshopper's Settings window (*File →
 Preferences…*). It lets you rebind the mouse gestures, change the modifier held to
 suppress auto-connect, toggle the automatic behaviours, recolour the relay/cut/insertion
-highlights and trails, tune the compact profiler thresholds and adjust the socket/search
-ranking weights. Changes apply immediately and are stored in Grasshopper's settings folder
-(`Blendify.preferences`). The defaults are the gestures and values described below.
+highlights and trails, tune the compact profiler label size and thresholds and adjust the
+socket/search ranking weights. Changes apply immediately and are stored in Grasshopper's
+settings folder (`Blendify.preferences`). The defaults are the gestures and values described
+below.
 
 - **Behaviour**: auto-insert, unconnected wire-drop search, auto-connect of the component
   created by that search, and compact profiler labels can each be switched off.
@@ -38,8 +39,9 @@ ranking weights. Changes apply immediately and are stored in Grasshopper's setti
   normally uses replaces that stock input while the chord is active, and *Clear* returns
   it to Grasshopper. The suppress-auto-connect setting (default `Alt`) is modifier-only
   and configurable from the `Ctrl`/`Shift`/`Alt` checkboxes.
-- **Profiler**: neutral, fast and slow thresholds (in ms) for the compact labels; defaults
-  are `0.05`, `5` and `50`.
+- **Profiler**: label size (in points, default `6`, matching Grasshopper's small font) and
+  neutral, fast and slow colour thresholds (in ms) for the compact labels; threshold
+  defaults are `0.05`, `5` and `50`.
 - **Search ranking**: multipliers for exact types, compatible types, incompatible fallback
   types, socket alias matches and core Grasshopper libraries; defaults are `2.0`, `1.0`,
   `0.5`, `1.5` and `1.5`.
@@ -127,7 +129,8 @@ with Rhino, so there is nothing else to install.
 - Shift+RMB only inserts relays while dragging; a click with no movement does nothing.
 - With the Profiler widget visible, Blendify replaces its balloons with a tiny `ms` label
   above each component: neutral gray below `0.05 ms`, green below `5 ms`, amber below
-  `50 ms` and red from `50 ms` up (thresholds configurable in the Blendify settings).
+  `50 ms` and red from `50 ms` up (label size and thresholds configurable in the Blendify
+  settings).
   Sliders, panels and other parameters are not labelled. Groups show a `Σ` label with the
   sum of the solve times of the components inside them, including nested groups. Native
   profiler tags are suppressed while the compact labels are enabled, and the Profiler

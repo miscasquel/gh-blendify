@@ -70,19 +70,24 @@ namespace Blendify
         private void BuildProfiler(TableLayoutPanel table)
         {
             int row = AddInfo(table, 0,
-                "Solve-time colour thresholds for compact profiler labels, in milliseconds. "
-                + "Below neutral is grey, below fast is green, below slow is amber, and slow or above is red.");
+                "Size in points of the compact profiler labels, and solve-time colour thresholds in "
+                + "milliseconds. Below neutral is grey, below fast is green, below slow is amber, "
+                + "and slow or above is red.");
+            AddNumericRow(table, row++, "Label size (pt)", 1,
+                (decimal)BlendifyOptions.MinProfilerFontSize, (decimal)BlendifyOptions.MaxProfilerFontSize, 0.5m,
+                o => o.ProfilerFontSize, (o, v) => o with { ProfilerFontSize = v });
             AddNumericRow(table, row++, "Neutral (grey) below (ms)", 3, 0m, 1_000_000m, 0.5m,
                 o => o.ProfilerZeroMilliseconds, (o, v) => o with { ProfilerZeroMilliseconds = v });
             AddNumericRow(table, row++, "Fast (green) below (ms)", 3, 0m, 1_000_000m, 0.5m,
                 o => o.ProfilerFastMilliseconds, (o, v) => o with { ProfilerFastMilliseconds = v });
             AddNumericRow(table, row++, "Slow (amber) below (ms)", 3, 0m, 1_000_000m, 0.5m,
                 o => o.ProfilerSlowMilliseconds, (o, v) => o with { ProfilerSlowMilliseconds = v });
-            AddReset(table, row, "Reset profiler thresholds", () =>
+            AddReset(table, row, "Reset profiler settings", () =>
             {
                 var d = BlendifyOptions.Default;
                 Apply(o => o with
                 {
+                    ProfilerFontSize = d.ProfilerFontSize,
                     ProfilerZeroMilliseconds = d.ProfilerZeroMilliseconds,
                     ProfilerFastMilliseconds = d.ProfilerFastMilliseconds,
                     ProfilerSlowMilliseconds = d.ProfilerSlowMilliseconds,

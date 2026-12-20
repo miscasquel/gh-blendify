@@ -123,31 +123,34 @@ namespace Blendify
                 graphics.ResetTransform();
                 graphics.TextRenderingHint = TextRenderingHint.AntiAliasGridFit;
                 var darkCanvas = IsDarkCanvas();
-                var font = GH_FontServer.Small;
-                var fontHeight = font.Height;
-
-                foreach (var obj in document.Objects)
+                using (var font = GH_FontServer.NewFont(GH_FontServer.Small, (float)options.ProfilerFontSize))
                 {
-                    if (obj is GH_Group group)
-                    {
-                        if (!TryGetScreenBounds(canvas, group, MinimumGroupWidth, out var groupBounds))
-                            continue;
-                        double groupMilliseconds = GroupMilliseconds(group);
-                        DrawGroupLabel(
-                            graphics, groupBounds, "Σ " + FormatMilliseconds(groupMilliseconds),
-                            SelectBrush(groupMilliseconds, darkCanvas, options), font, fontHeight);
-                        continue;
-                    }
+                    var fontHeight = font.Height;
+                    var labelOverhang = Math.Max(LabelOverhang, fontHeight * 3f);
 
-                    if (!(obj is IGH_Component component)
-                        || !TryGetScreenBounds(canvas, component, MinimumComponentWidth, out var projected))
-                        continue;
-                    double milliseconds = component.ProcessorTime.TotalMilliseconds;
-                    if (milliseconds < 0.0)
-                        milliseconds = 0.0;
-                    DrawLabel(
-                        graphics, projected, FormatMilliseconds(milliseconds),
-                        SelectBrush(milliseconds, darkCanvas, options), font, fontHeight);
+                    foreach (var obj in document.Objects)
+                    {
+                        if (obj is GH_Group group)
+                        {
+                            if (!TryGetScreenBounds(canvas, group, MinimumGroupWidth, out var groupBounds))
+                                continue;
+                            double groupMilliseconds = GroupMilliseconds(group);
+                            DrawGroupLabel(
+                                graphics, groupBounds, "Σ " + FormatMilliseconds(groupMilliseconds),
+                                SelectBrush(groupMilliseconds, darkCanvas, options), font, fontHeight);
+                            continue;
+                        }
+
+                        if (!(obj is IGH_Component component)
+                            || !TryGetScreenBounds(canvas, component, MinimumComponentWidth, out var projected))
+                            continue;
+                        double milliseconds = component.ProcessorTime.TotalMilliseconds;
+                        if (milliseconds < 0.0)
+                            milliseconds = 0.0;
+                        DrawLabel(
+                            graphics, projected, FormatMilliseconds(milliseconds),
+                            SelectBrush(milliseconds, darkCanvas, options), font, fontHeight, labelOverhang);
+                    }
                 }
             }
             finally
@@ -171,12 +174,13 @@ namespace Blendify
         }
 
         private static void DrawLabel(
-            Graphics graphics, RectangleF projected, string label, Brush brush, Font font, int fontHeight)
+            Graphics graphics, RectangleF projected, string label, Brush brush, Font font, int fontHeight,
+            float labelOverhang)
         {
             var labelBounds = new RectangleF(
-                projected.X - LabelOverhang,
+                projected.X - labelOverhang,
                 projected.Top - fontHeight - LabelGap,
-                projected.Width + 2f * LabelOverhang,
+                projected.Width + 2f * labelOverhang,
                 fontHeight + LabelGap);
             graphics.DrawString(label, font, brush, labelBounds, LabelFormat);
         }

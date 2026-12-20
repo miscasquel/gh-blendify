@@ -10,6 +10,8 @@ namespace Blendify
     internal sealed record BlendifyOptions
     {
         private const double MaxThreshold = 1_000_000.0;
+        public const double MinProfilerFontSize = 4.0;
+        public const double MaxProfilerFontSize = 32.0;
         public InputChord PanChord { get; init; } = new InputChord(GestureButton.Middle, Modifiers.None);
         public InputChord RelayChord { get; init; } = new InputChord(GestureButton.Right, Modifiers.Shift);
         public InputChord CutChord { get; init; } = new InputChord(GestureButton.Right, Modifiers.Control);
@@ -18,6 +20,7 @@ namespace Blendify
         public bool OpenSearchOnWireDropEnabled { get; init; } = true;
         public bool AutoConnectCreatedComponent { get; init; } = true;
         public bool CompactProfilerEnabled { get; init; } = true;
+        public double ProfilerFontSize { get; init; } = 6.0;
         public double ProfilerZeroMilliseconds { get; init; } = 0.05;
         public double ProfilerFastMilliseconds { get; init; } = 5.0;
         public double ProfilerSlowMilliseconds { get; init; } = 50.0;
@@ -111,6 +114,7 @@ namespace Blendify
             var d = Default;
             var result = this with
             {
+                ProfilerFontSize = FontSize(ProfilerFontSize, d.ProfilerFontSize),
                 ProfilerZeroMilliseconds = Threshold(ProfilerZeroMilliseconds, d.ProfilerZeroMilliseconds),
                 ProfilerFastMilliseconds = Threshold(ProfilerFastMilliseconds, d.ProfilerFastMilliseconds),
                 ProfilerSlowMilliseconds = Threshold(ProfilerSlowMilliseconds, d.ProfilerSlowMilliseconds),
@@ -155,6 +159,12 @@ namespace Blendify
             return masked == Modifiers.None ? Default.SuppressInsertConnectModifiers : masked;
         }
 
+        private static double FontSize(double value, double fallback)
+        {
+            if (double.IsNaN(value) || double.IsInfinity(value) || value <= 0.0)
+                return fallback;
+            return Math.Min(MaxProfilerFontSize, Math.Max(MinProfilerFontSize, value));
+        }
         private static double Threshold(double value, double fallback)
             => double.IsNaN(value) || double.IsInfinity(value) || value < 0.0 ? fallback : Math.Min(value, MaxThreshold);
         private static Color ColorValue(Color value, Color fallback)

@@ -250,6 +250,12 @@ namespace Blendify.Tests
                 ProfilerSlowMilliseconds = double.PositiveInfinity,
             }).Normalize();
             Assert.True(invalidThreshold == BlendifyOptions.Default, "invalid thresholds default");
+            var largeFont = (BlendifyOptions.Default with { ProfilerFontSize = 100.0 }).Normalize();
+            Assert.Near(32f, (float)largeFont.ProfilerFontSize, 0.001f, "profiler size clamped high");
+            var tinyFont = (BlendifyOptions.Default with { ProfilerFontSize = 1.0 }).Normalize();
+            Assert.Near(4f, (float)tinyFont.ProfilerFontSize, 0.001f, "profiler size clamped low");
+            var invalidFont = (BlendifyOptions.Default with { ProfilerFontSize = double.NaN }).Normalize();
+            Assert.True(invalidFont == BlendifyOptions.Default, "invalid profiler size default");
             var colour = (BlendifyOptions.Default with
             {
                 CutStrokeColor = Color.FromArgb(120, 10, 20, 30),
@@ -293,6 +299,7 @@ namespace Blendify.Tests
             Assert.True(options.OpenSearchOnWireDropEnabled, "wire search default");
             Assert.True(options.AutoConnectCreatedComponent, "auto connect default");
             Assert.True(options.CompactProfilerEnabled, "compact profiler default");
+            Assert.True(options.ProfilerFontSize == 6.0, "profiler font size default");
             Assert.True(options.ProfilerZeroMilliseconds == 0.05, "zero default");
             Assert.True(options.ProfilerFastMilliseconds == 5.0, "fast default");
             Assert.True(options.ProfilerSlowMilliseconds == 50.0, "slow default");

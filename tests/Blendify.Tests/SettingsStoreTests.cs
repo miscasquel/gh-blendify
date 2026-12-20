@@ -30,6 +30,7 @@ namespace Blendify.Tests
             OpenSearchOnWireDropEnabled = false,
             AutoConnectCreatedComponent = false,
             CompactProfilerEnabled = false,
+            ProfilerFontSize = 9.5,
             ProfilerZeroMilliseconds = 0.25,
             ProfilerFastMilliseconds = 7.5,
             ProfilerSlowMilliseconds = 75.0,
@@ -95,6 +96,7 @@ namespace Blendify.Tests
                     "keymap.suppressInsertConnect=8",
                     "behaviour.autoInsert=notbool",
                     "behaviour.openSearchOnWireDrop=false",
+                    "profiler.size=nan",
                     "profiler.zero=nan",
                     "profiler.fast=-5",
                     "colour.relayStroke=0x80102030",
@@ -110,6 +112,7 @@ namespace Blendify.Tests
                 Assert.True(o.SuppressInsertConnectModifiers == d.SuppressInsertConnectModifiers, "invalid mask fallback");
                 Assert.True(o.AutoInsertEnabled == d.AutoInsertEnabled, "invalid bool fallback");
                 Assert.True(!o.OpenSearchOnWireDropEnabled, "valid bool kept");
+                Assert.True(o.ProfilerFontSize == d.ProfilerFontSize, "NaN profiler size fallback");
                 Assert.True(o.ProfilerZeroMilliseconds == d.ProfilerZeroMilliseconds, "NaN fallback");
                 Assert.True(o.ProfilerFastMilliseconds == d.ProfilerFastMilliseconds, "negative fallback");
                 Assert.True(o.RelayStrokeColor == d.RelayStrokeColor, "invalid colour fallback");
