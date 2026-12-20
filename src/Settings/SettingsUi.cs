@@ -75,13 +75,19 @@ namespace Blendify
             for (int i = 0; i < columns; i++) table.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
             return table;
         }
-        protected static Label InfoLabel(string text) => new Label
+        protected static Label InfoLabel(string text) => WrapLabel(text, 0, 8);
+
+        protected static Label WrapLabel(string text, int top = 0, int bottom = 0, int width = ContentWidth)
+            => new Label { AutoSize = true, MaximumSize = new Size(width, 0), Margin = new Padding(0, top, 0, bottom), Text = text };
+
+        protected static Label Caption(string text)
+            => new Label { AutoSize = true, Anchor = AnchorStyles.Left, Margin = new Padding(0, 4, 12, 4), Text = text };
+
+        protected static void AddRow(TableLayoutPanel table, int row, Control first, Control second)
         {
-            AutoSize = true,
-            MaximumSize = new Size(ContentWidth, 0),
-            Margin = new Padding(0, 0, 0, 8),
-            Text = text,
-        };
+            table.Controls.Add(first, 0, row);
+            table.Controls.Add(second, 1, row);
+        }
         protected static Button ActionButton(string text) => new Button
         {
             AutoSize = true,

@@ -36,11 +36,8 @@ namespace Blendify
                 + "unbinds a gesture and leaves that input to Grasshopper."), 0, row++, 3);
             foreach (var action in BlendifyOptions.KeymapActions)
             {
-                var label = new Label
-                {
-                    AutoSize = true, MaximumSize = new Size(ContentWidth, 0), Margin = new Padding(0, 8, 0, 1),
-                    Text = BlendifyOptions.ActionName(action) + "\n" + BlendifyOptions.ActionDescription(action),
-                };
+                var label = WrapLabel(
+                    BlendifyOptions.ActionName(action) + "\n" + BlendifyOptions.ActionDescription(action), 8, 1);
                 var binding = new Label { AutoSize = true, Anchor = AnchorStyles.Left, Margin = new Padding(0, 4, 8, 4) };
                 var change = ActionButton("Change…");
                 var clear = ActionButton("Clear");
@@ -53,11 +50,9 @@ namespace Blendify
                 Add(clear, 2, row++);
                 _rows[action] = (binding, change, clear);
             }
-            Add(new Label
-            {
-                AutoSize = true, MaximumSize = new Size(ContentWidth, 0), Margin = new Padding(0, 10, 0, 2),
-                Text = "Suppress auto-connect (modifiers only)\nHold while dropping a node on a wire to leave its inputs unconnected.",
-            }, 0, row++, 3);
+            Add(WrapLabel(
+                "Suppress auto-connect (modifiers only)\nHold while dropping a node on a wire to leave its inputs unconnected.", 10, 2),
+                0, row++, 3);
             var suppress = new FlowLayoutPanel
             {
                 AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink,

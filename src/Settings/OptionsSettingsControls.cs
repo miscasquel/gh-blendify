@@ -84,7 +84,7 @@ namespace Blendify
         private void AddRow(TableLayoutPanel table, int row, string name,
             Func<BlendifyOptions, Color> get, Func<BlendifyOptions, Color, BlendifyOptions> set)
         {
-            var caption = new Label { AutoSize = true, Anchor = AnchorStyles.Left, Margin = new Padding(0, 4, 12, 4), Text = name };
+            var caption = Caption(name);
             var swatch = new Button
             {
                 Width = 105, Height = 25, FlatStyle = FlatStyle.Flat, Margin = new Padding(6, 2, 0, 2),
@@ -100,8 +100,7 @@ namespace Blendify
                     Apply(o => set(o, color));
                 }
             };
-            table.Controls.Add(caption, 0, row);
-            table.Controls.Add(swatch, 1, row);
+            AddRow(table, row, caption, swatch);
             _swatches.Add((swatch, get));
         }
 
@@ -148,15 +147,14 @@ namespace Blendify
             int decimals, decimal min, decimal max, decimal increment,
             Func<BlendifyOptions, double> get, Func<BlendifyOptions, double, BlendifyOptions> set)
         {
-            var caption = new Label { AutoSize = true, Anchor = AnchorStyles.Left, Margin = new Padding(0, 4, 12, 4), Text = label };
+            var caption = Caption(label);
             var box = new NumericUpDown
             {
                 DecimalPlaces = decimals, Minimum = min, Maximum = max, Increment = increment,
                 Width = 85, Margin = new Padding(6, 2, 0, 2), TextAlign = HorizontalAlignment.Right,
             };
             box.ValueChanged += (s, e) => { if (!Updating) { double value = (double)box.Value; Apply(o => set(o, value)); } };
-            table.Controls.Add(caption, 0, row);
-            table.Controls.Add(box, 1, row);
+            AddRow(table, row, caption, box);
             _boxes.Add((box, get));
         }
 
@@ -248,11 +246,8 @@ namespace Blendify
             }
             else
             {
-                var unavailable = new Label
-                {
-                    AutoSize = true, MaximumSize = new Size(ContentWidth, 0), Margin = new Padding(0, 10, 0, 2),
-                    Text = "Grasshopper menu shortcuts are unavailable while no editor is active.",
-                };
+                var unavailable = WrapLabel(
+                    "Grasshopper menu shortcuts are unavailable while no editor is active.", 10, 2);
                 table.Controls.Add(unavailable, 0, row);
                 table.SetColumnSpan(unavailable, 2);
             }
