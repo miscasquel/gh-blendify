@@ -46,7 +46,7 @@ namespace Blendify.Tests
             Assert.True(space.KeyTokens == "Space", "space token");
             Assert.True(space.ToDisplayString() == "Ctrl+Space", "keyboard display");
 
-            Assert.True(InputChord.TryParse("ctrl+k+rmb", out var keyMouse), "keyboard plus mouse parses");
+            Assert.True(InputChord.TryParse("ctrl+k+right", out var keyMouse), "keyboard plus mouse parses");
             Assert.True(
                 keyMouse == InputChord.Create(GestureButton.Right, Modifiers.Control, new[] { KeyK }),
                 "keyboard plus mouse chord equality");
@@ -172,6 +172,53 @@ namespace Blendify.Tests
             Assert.True(
                 !unboundCut.TryMatchChord(GestureButton.Right, Modifiers.Control, NoKeys, out _),
                 "unbound disabled");
+
+            var specificCut = options.WithChord(
+                GestureAction.CutWires,
+                InputChord.Create(GestureButton.Middle, Modifiers.None, new[] { KeyK }));
+            Assert.True(
+                specificCut.TryMatchChord(GestureButton.Middle, Modifiers.None, KeyKDown, out action)
+                    && action == GestureAction.CutWires,
+                "more specific key plus button binding outranks plain button binding");
+            Assert.True(
+                specificCut.TryMatchChord(GestureButton.Middle, Modifiers.None, NoKeys, out action)
+                    && action == GestureAction.PanCanvas,
+                "plain button binding still works without the key");
+            Assert.True(
+                specificCut.FindChordConflict(
+                    GestureAction.CutWires,
+                    InputChord.Create(GestureButton.Middle, Modifiers.None, new[] { KeyK })) == null,
+                "different specificity on same button is not a conflict");
+
+            var keyPan = options.WithChord(
+                GestureAction.PanCanvas,
+                InputChord.Create(GestureButton.None, Modifiers.None, new[] { KeyK }));
+            var keyPanAndLeftCut = keyPan.WithChord(
+                GestureAction.CutWires,
+                new InputChord(GestureButton.Left, Modifiers.None));
+            Assert.True(
+                keyPanAndLeftCut.TryMatchChord(GestureButton.Left, Modifiers.None, KeyKDown, out action)
+                    && action == GestureAction.PanCanvas,
+                "keyboard-only chord outranks bare left button");
+            Assert.True(
+                keyPanAndLeftCut.TryMatchChord(GestureButton.Left, Modifiers.None, NoKeys, out action)
+                    && action == GestureAction.CutWires,
+                "bare left button works without the key");
+            Assert.True(
+                keyPanAndLeftCut.FindChordConflict(
+                    GestureAction.CutWires,
+                    new InputChord(GestureButton.Left, Modifiers.None)) == null,
+                "keyboard-only and bare left button have different specificity");
+
+            var ambiguous = keyPan.WithChord(
+                GestureAction.CutWires,
+                InputChord.Create(GestureButton.Left, Modifiers.None, new[] { KeyJ }));
+            Assert.True(
+                ambiguous.FindChordConflict(
+                    GestureAction.CutWires,
+                    InputChord.Create(GestureButton.Left, Modifiers.None, new[] { KeyJ }))
+                    == GestureAction.PanCanvas,
+                "equal specificity overlapping bindings conflict");
 
             var keyChord = InputChord.Create(GestureButton.Right, Modifiers.Shift, new[] { KeyK });
             Assert.True(

@@ -33,10 +33,12 @@ ranking weights. Changes apply immediately and are stored in Grasshopper's setti
   buttons and modifiers. Clicking *Change* records the inputs held together live and saves
   the binding when all inputs are released (`Esc` cancels). Keyboard-only chords run while
   the chord is held during a left-mouse drag; mouse bindings may also require held keys.
-  Binding a mouse button that Grasshopper normally uses replaces that stock input while
-  the chord is active, and *Clear* returns it to Grasshopper. Binding status flags overlaps
-  with stock Grasshopper inputs. The suppress-auto-connect modifier (default `Alt`) is
-  configurable from the `Ctrl`/`Shift`/`Alt` checkboxes.
+  When several bindings could match, the one requiring more keyboard keys wins; equally
+  specific overlapping bindings are rejected. Binding a mouse button that Grasshopper
+  normally uses replaces that stock input while the chord is active, and *Clear* returns
+  it to Grasshopper. Binding status flags overlaps with stock Grasshopper inputs. The
+  suppress-auto-connect modifier (default `Alt`) is configurable from the
+  `Ctrl`/`Shift`/`Alt` checkboxes.
 - **Vanilla Grasshopper**: reference list of Grasshopper's built-in canvas controls and
   stock menu shortcuts, so overlaps with custom Blendify bindings are easy to spot. These
   are Grasshopper's own behaviours and shortcuts, not Blendify bindings; Blendify cannot
@@ -176,8 +178,10 @@ src/
   MmbCanvasValidator.cs        suppresses GH's MMB canvas menu as a backstop
   ProfilerOverlay.cs           compact solve-time labels over components and groups
   Settings/
-    BlendifyOptions.cs         pure preference model, mouse chords, keymap and defaults
-    BlendifySettings.cs        settings persistence and WinForms input mapping
+    BlendifyOptions.cs         pure preference model, keymap actions and defaults
+    InputChord.cs              chord types, key tokens, parsing and validation
+    BlendifySettings.cs        settings persistence and change broadcast
+    InputMapping.cs            WinForms and physical input-state mapping
     SettingsCategory.cs        native Grasshopper Settings category and frontends
     SettingsUi.cs              shared settings control layout/live-update plumbing
     KeymapSettingsControl.cs   gesture bindings and suppress-auto-connect modifier

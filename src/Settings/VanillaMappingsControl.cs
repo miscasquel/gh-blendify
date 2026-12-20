@@ -10,8 +10,12 @@ namespace Blendify
     /// <summary>Reference list of stock Grasshopper controls and default shortcuts.</summary>
     internal sealed class VanillaMappingsControl : SettingsControlBase
     {
+        private readonly Font _boldFont;
+
         public VanillaMappingsControl()
+            : base(false)
         {
+            _boldFont = new Font(Font, FontStyle.Bold);
             var table = CreateTable(2);
             table.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
             table.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
@@ -40,7 +44,7 @@ namespace Blendify
             var header = new Label
             {
                 AutoSize = true,
-                Font = new Font(Font, FontStyle.Bold),
+                Font = _boldFont,
                 Margin = new Padding(0, 10, 0, 3),
                 Text = title,
             };
@@ -53,14 +57,14 @@ namespace Blendify
                 var input = new Label
                 {
                     AutoSize = true,
-                    MaximumSize = new Size(135, 0),
+                    MaximumSize = new Size(ContentWidth / 2, 0),
                     Margin = new Padding(0, 2, 8, 2),
                     Text = mapping.Input,
                 };
                 var action = new Label
                 {
                     AutoSize = true,
-                    MaximumSize = new Size(155, 0),
+                    MaximumSize = new Size(ContentWidth / 2, 0),
                     Margin = new Padding(0, 2, 0, 2),
                     Text = mapping.Action,
                 };
@@ -71,8 +75,11 @@ namespace Blendify
             return row;
         }
 
-        protected override void RefreshFromSettings()
+        protected override void Dispose(bool disposing)
         {
+            if (disposing)
+                _boldFont.Dispose();
+            base.Dispose(disposing);
         }
     }
 }

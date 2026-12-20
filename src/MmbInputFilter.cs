@@ -40,7 +40,7 @@ namespace Blendify
             if (canvas == null || canvas.IsDisposed || canvas.Document == null || !canvas.ModifiersEnabled)
                 return false;
 
-            var modifiers = InputMapping.ToModifiers(Control.ModifierKeys);
+            var modifiers = InputMapping.GetHeldModifiers();
             if (!BlendifySettings.Current.TryMatchChord(
                 GestureButton.Middle, modifiers, InputMapping.IsKeyDown, out var action))
                 return false;

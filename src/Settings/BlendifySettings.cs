@@ -2,89 +2,11 @@
 // Copyright (C) 2026 miscasquel
 
 using System;
-using System.Runtime.InteropServices;
-using System.Windows.Forms;
+using System.Drawing;
 using Grasshopper.Kernel;
 
 namespace Blendify
 {
-    /// <summary>Maps WinForms input state onto the settings keymap types.</summary>
-    internal static class InputMapping
-    {
-        [DllImport("user32.dll")]
-        private static extern short GetAsyncKeyState(int virtualKey);
-
-        public static Modifiers ToModifiers(Keys keys)
-        {
-            Modifiers modifiers = Modifiers.None;
-            if ((keys & Keys.Control) != Keys.None)
-                modifiers |= Modifiers.Control;
-            if ((keys & Keys.Shift) != Keys.None)
-                modifiers |= Modifiers.Shift;
-            if ((keys & Keys.Alt) != Keys.None)
-                modifiers |= Modifiers.Alt;
-            return modifiers;
-        }
-
-        public static GestureButton ToGestureButton(MouseButtons button)
-        {
-            switch (button)
-            {
-                case MouseButtons.Left:
-                    return GestureButton.Left;
-                case MouseButtons.Middle:
-                    return GestureButton.Middle;
-                case MouseButtons.Right:
-                    return GestureButton.Right;
-                default:
-                    return GestureButton.None;
-            }
-        }
-
-        public static bool IsKeyDown(int virtualKey)
-            => ChordKeys.IsValidKey(virtualKey) && IsRawKeyDown(virtualKey);
-
-        public static bool IsRawKeyDown(int virtualKey)
-            => virtualKey > 0 && virtualKey < 255
-                && (GetAsyncKeyState(virtualKey) & 0x8000) != 0;
-
-        public static Modifiers GetHeldModifiers()
-        {
-            var modifiers = ToModifiers(Control.ModifierKeys);
-            if (IsRawKeyDown(0x10))
-                modifiers |= Modifiers.Shift;
-            if (IsRawKeyDown(0x11))
-                modifiers |= Modifiers.Control;
-            if (IsRawKeyDown(0x12))
-                modifiers |= Modifiers.Alt;
-            return modifiers;
-        }
-
-        public static bool IsModifierVirtualKey(int virtualKey)
-            => ChordKeys.IsModifierKey(virtualKey);
-
-        public static Modifiers ModifierFromVirtualKey(int virtualKey)
-        {
-            switch (virtualKey)
-            {
-                case 0x10:
-                case 0xA0:
-                case 0xA1:
-                    return Modifiers.Shift;
-                case 0x11:
-                case 0xA2:
-                case 0xA3:
-                    return Modifiers.Control;
-                case 0x12:
-                case 0xA4:
-                case 0xA5:
-                    return Modifiers.Alt;
-                default:
-                    return Modifiers.None;
-            }
-        }
-    }
-
     /// <summary>
     /// Process-wide Blendify preferences. Changes are applied live, persisted through a
     /// Grasshopper settings server and broadcast to controls and overlays.
@@ -93,11 +15,38 @@ namespace Blendify
     {
         private const string DatabaseName = "Blendify";
 
+        private static class SettingKeys
+        {
+            public const string Pan = "Keymap.Pan";
+            public const string Relay = "Keymap.Relay";
+            public const string Cut = "Keymap.Cut";
+            public const string SuppressInsertConnect = "Keymap.SuppressInsertConnect";
+            public const string AutoInsert = "Behaviour.AutoInsert";
+            public const string OpenSearchOnWireDrop = "Behaviour.OpenSearchOnWireDrop";
+            public const string AutoConnectCreatedComponent = "Behaviour.AutoConnectCreatedComponent";
+            public const string CompactProfiler = "Behaviour.CompactProfiler";
+            public const string ProfilerZero = "Profiler.ZeroMilliseconds";
+            public const string ProfilerFast = "Profiler.FastMilliseconds";
+            public const string ProfilerSlow = "Profiler.SlowMilliseconds";
+            public const string RelayStroke = "Colours.RelayStroke";
+            public const string CutStroke = "Colours.CutStroke";
+            public const string RelayHighlight = "Colours.RelayHighlight";
+            public const string CutHighlight = "Colours.CutHighlight";
+            public const string InsertHighlight = "Colours.InsertHighlight";
+            public const string ExactBoost = "Search.ExactBoost";
+            public const string CompatibleWeight = "Search.CompatibleWeight";
+            public const string FallbackWeight = "Search.FallbackWeight";
+            public const string AliasBoost = "Search.AliasBoost";
+            public const string CoreBoost = "Search.CoreBoost";
+        }
+
         private static BlendifyOptions _current = BlendifyOptions.Default;
         private static GH_SettingsServer _server;
         private static bool _loaded;
 
         public static BlendifyOptions Current => _current;
+
+        public static string LastSaveError { get; private set; }
 
         public static event Action Changed;
 
@@ -117,67 +66,144 @@ namespace Blendify
             }
         }
 
-        public static void Update(BlendifyOptions options)
+        public static bool Update(BlendifyOptions options)
         {
             var normalized = (options ?? BlendifyOptions.Default).Normalize();
             if (normalized == _current)
-                return;
+                return true;
             _current = normalized;
+            bool saved = true;
             try
             {
                 Save();
+                LastSaveError = null;
             }
-            catch
+            catch (Exception ex)
             {
-                // A settings write failure must not break the canvas gestures.
+                saved = false;
+                LastSaveError = ex.Message;
             }
-            Changed?.Invoke();
+            RaiseChanged();
+            return saved;
         }
 
-        public static void ResetAll() => Update(BlendifyOptions.Default);
+        public static bool ResetAll() => Update(BlendifyOptions.Default);
+
+        private static void RaiseChanged()
+        {
+            var handlers = Changed;
+            if (handlers == null)
+                return;
+            foreach (Action handler in handlers.GetInvocationList())
+            {
+                try
+                {
+                    handler();
+                }
+                catch
+                {
+                    // A faulty listener must not prevent the remaining controls from refreshing.
+                }
+            }
+        }
 
         private static BlendifyOptions Read(GH_SettingsServer server)
         {
             var defaults = BlendifyOptions.Default;
             var options = defaults with
             {
-                PanChord = ReadChord(server, "Keymap.Pan", defaults.PanChord),
-                RelayChord = ReadChord(server, "Keymap.Relay", defaults.RelayChord),
-                CutChord = ReadChord(server, "Keymap.Cut", defaults.CutChord),
-                SuppressInsertConnectModifiers = (Modifiers)server.GetValue(
-                    "Keymap.SuppressInsertConnect", (int)defaults.SuppressInsertConnectModifiers),
-                AutoInsertEnabled = server.GetValue("Behaviour.AutoInsert", defaults.AutoInsertEnabled),
-                OpenSearchOnWireDropEnabled = server.GetValue(
-                    "Behaviour.OpenSearchOnWireDrop", defaults.OpenSearchOnWireDropEnabled),
-                AutoConnectCreatedComponent = server.GetValue(
-                    "Behaviour.AutoConnectCreatedComponent", defaults.AutoConnectCreatedComponent),
-                CompactProfilerEnabled = server.GetValue(
-                    "Behaviour.CompactProfiler", defaults.CompactProfilerEnabled),
-                ProfilerZeroMilliseconds = server.GetValue(
-                    "Profiler.ZeroMilliseconds", defaults.ProfilerZeroMilliseconds),
-                ProfilerFastMilliseconds = server.GetValue(
-                    "Profiler.FastMilliseconds", defaults.ProfilerFastMilliseconds),
-                ProfilerSlowMilliseconds = server.GetValue(
-                    "Profiler.SlowMilliseconds", defaults.ProfilerSlowMilliseconds),
-                RelayStrokeColor = server.GetValue("Colours.RelayStroke", defaults.RelayStrokeColor),
-                CutStrokeColor = server.GetValue("Colours.CutStroke", defaults.CutStrokeColor),
-                RelayHighlightColor = server.GetValue("Colours.RelayHighlight", defaults.RelayHighlightColor),
-                CutHighlightColor = server.GetValue("Colours.CutHighlight", defaults.CutHighlightColor),
-                InsertHighlightColor = server.GetValue("Colours.InsertHighlight", defaults.InsertHighlightColor),
+                PanChord = ReadChord(server, SettingKeys.Pan, defaults.PanChord),
+                RelayChord = ReadChord(server, SettingKeys.Relay, defaults.RelayChord),
+                CutChord = ReadChord(server, SettingKeys.Cut, defaults.CutChord),
+                SuppressInsertConnectModifiers = (Modifiers)ReadInt(
+                    server, SettingKeys.SuppressInsertConnect, (int)defaults.SuppressInsertConnectModifiers),
+                AutoInsertEnabled = ReadBool(server, SettingKeys.AutoInsert, defaults.AutoInsertEnabled),
+                OpenSearchOnWireDropEnabled = ReadBool(
+                    server, SettingKeys.OpenSearchOnWireDrop, defaults.OpenSearchOnWireDropEnabled),
+                AutoConnectCreatedComponent = ReadBool(
+                    server, SettingKeys.AutoConnectCreatedComponent, defaults.AutoConnectCreatedComponent),
+                CompactProfilerEnabled = ReadBool(
+                    server, SettingKeys.CompactProfiler, defaults.CompactProfilerEnabled),
+                ProfilerZeroMilliseconds = ReadDouble(
+                    server, SettingKeys.ProfilerZero, defaults.ProfilerZeroMilliseconds),
+                ProfilerFastMilliseconds = ReadDouble(
+                    server, SettingKeys.ProfilerFast, defaults.ProfilerFastMilliseconds),
+                ProfilerSlowMilliseconds = ReadDouble(
+                    server, SettingKeys.ProfilerSlow, defaults.ProfilerSlowMilliseconds),
+                RelayStrokeColor = ReadColor(server, SettingKeys.RelayStroke, defaults.RelayStrokeColor),
+                CutStrokeColor = ReadColor(server, SettingKeys.CutStroke, defaults.CutStrokeColor),
+                RelayHighlightColor = ReadColor(server, SettingKeys.RelayHighlight, defaults.RelayHighlightColor),
+                CutHighlightColor = ReadColor(server, SettingKeys.CutHighlight, defaults.CutHighlightColor),
+                InsertHighlightColor = ReadColor(server, SettingKeys.InsertHighlight, defaults.InsertHighlightColor),
                 Ranking = new SocketRankingWeights(
-                    server.GetValue("Search.ExactBoost", defaults.Ranking.ExactBoost),
-                    server.GetValue("Search.CompatibleWeight", defaults.Ranking.CompatibleWeight),
-                    server.GetValue("Search.FallbackWeight", defaults.Ranking.FallbackWeight),
-                    server.GetValue("Search.AliasBoost", defaults.Ranking.AliasBoost),
-                    server.GetValue("Search.CoreBoost", defaults.Ranking.CoreBoost)),
+                    ReadDouble(server, SettingKeys.ExactBoost, defaults.Ranking.ExactBoost),
+                    ReadDouble(server, SettingKeys.CompatibleWeight, defaults.Ranking.CompatibleWeight),
+                    ReadDouble(server, SettingKeys.FallbackWeight, defaults.Ranking.FallbackWeight),
+                    ReadDouble(server, SettingKeys.AliasBoost, defaults.Ranking.AliasBoost),
+                    ReadDouble(server, SettingKeys.CoreBoost, defaults.Ranking.CoreBoost)),
             };
             return options.Normalize();
         }
 
         private static InputChord ReadChord(GH_SettingsServer server, string key, InputChord fallback)
         {
-            string stored = server.GetValue(key, fallback.ToString());
-            return InputChord.TryParse(stored, out var chord) ? chord : fallback;
+            try
+            {
+                string stored = server.GetValue(key, fallback.ToString());
+                return InputChord.TryParse(stored, out var chord) ? chord : fallback;
+            }
+            catch
+            {
+                return fallback;
+            }
+        }
+
+        private static bool ReadBool(GH_SettingsServer server, string key, bool fallback)
+        {
+            try
+            {
+                return server.GetValue(key, fallback);
+            }
+            catch
+            {
+                return fallback;
+            }
+        }
+
+        private static int ReadInt(GH_SettingsServer server, string key, int fallback)
+        {
+            try
+            {
+                return server.GetValue(key, fallback);
+            }
+            catch
+            {
+                return fallback;
+            }
+        }
+
+        private static double ReadDouble(GH_SettingsServer server, string key, double fallback)
+        {
+            try
+            {
+                return server.GetValue(key, fallback);
+            }
+            catch
+            {
+                return fallback;
+            }
+        }
+
+        private static Color ReadColor(GH_SettingsServer server, string key, Color fallback)
+        {
+            try
+            {
+                return server.GetValue(key, fallback);
+            }
+            catch
+            {
+                return fallback;
+            }
         }
 
         private static void Save()
@@ -186,27 +212,27 @@ namespace Blendify
                 _server = new GH_SettingsServer(DatabaseName, false);
 
             var options = _current;
-            _server.SetValue("Keymap.Pan", options.PanChord.ToString());
-            _server.SetValue("Keymap.Relay", options.RelayChord.ToString());
-            _server.SetValue("Keymap.Cut", options.CutChord.ToString());
-            _server.SetValue("Keymap.SuppressInsertConnect", (int)options.SuppressInsertConnectModifiers);
-            _server.SetValue("Behaviour.AutoInsert", options.AutoInsertEnabled);
-            _server.SetValue("Behaviour.OpenSearchOnWireDrop", options.OpenSearchOnWireDropEnabled);
-            _server.SetValue("Behaviour.AutoConnectCreatedComponent", options.AutoConnectCreatedComponent);
-            _server.SetValue("Behaviour.CompactProfiler", options.CompactProfilerEnabled);
-            _server.SetValue("Profiler.ZeroMilliseconds", options.ProfilerZeroMilliseconds);
-            _server.SetValue("Profiler.FastMilliseconds", options.ProfilerFastMilliseconds);
-            _server.SetValue("Profiler.SlowMilliseconds", options.ProfilerSlowMilliseconds);
-            _server.SetValue("Colours.RelayStroke", options.RelayStrokeColor);
-            _server.SetValue("Colours.CutStroke", options.CutStrokeColor);
-            _server.SetValue("Colours.RelayHighlight", options.RelayHighlightColor);
-            _server.SetValue("Colours.CutHighlight", options.CutHighlightColor);
-            _server.SetValue("Colours.InsertHighlight", options.InsertHighlightColor);
-            _server.SetValue("Search.ExactBoost", options.Ranking.ExactBoost);
-            _server.SetValue("Search.CompatibleWeight", options.Ranking.CompatibleWeight);
-            _server.SetValue("Search.FallbackWeight", options.Ranking.FallbackWeight);
-            _server.SetValue("Search.AliasBoost", options.Ranking.AliasBoost);
-            _server.SetValue("Search.CoreBoost", options.Ranking.CoreBoost);
+            _server.SetValue(SettingKeys.Pan, options.PanChord.ToString());
+            _server.SetValue(SettingKeys.Relay, options.RelayChord.ToString());
+            _server.SetValue(SettingKeys.Cut, options.CutChord.ToString());
+            _server.SetValue(SettingKeys.SuppressInsertConnect, (int)options.SuppressInsertConnectModifiers);
+            _server.SetValue(SettingKeys.AutoInsert, options.AutoInsertEnabled);
+            _server.SetValue(SettingKeys.OpenSearchOnWireDrop, options.OpenSearchOnWireDropEnabled);
+            _server.SetValue(SettingKeys.AutoConnectCreatedComponent, options.AutoConnectCreatedComponent);
+            _server.SetValue(SettingKeys.CompactProfiler, options.CompactProfilerEnabled);
+            _server.SetValue(SettingKeys.ProfilerZero, options.ProfilerZeroMilliseconds);
+            _server.SetValue(SettingKeys.ProfilerFast, options.ProfilerFastMilliseconds);
+            _server.SetValue(SettingKeys.ProfilerSlow, options.ProfilerSlowMilliseconds);
+            _server.SetValue(SettingKeys.RelayStroke, options.RelayStrokeColor);
+            _server.SetValue(SettingKeys.CutStroke, options.CutStrokeColor);
+            _server.SetValue(SettingKeys.RelayHighlight, options.RelayHighlightColor);
+            _server.SetValue(SettingKeys.CutHighlight, options.CutHighlightColor);
+            _server.SetValue(SettingKeys.InsertHighlight, options.InsertHighlightColor);
+            _server.SetValue(SettingKeys.ExactBoost, options.Ranking.ExactBoost);
+            _server.SetValue(SettingKeys.CompatibleWeight, options.Ranking.CompatibleWeight);
+            _server.SetValue(SettingKeys.FallbackWeight, options.Ranking.FallbackWeight);
+            _server.SetValue(SettingKeys.AliasBoost, options.Ranking.AliasBoost);
+            _server.SetValue(SettingKeys.CoreBoost, options.Ranking.CoreBoost);
             _server.WritePersistentSettings();
         }
     }

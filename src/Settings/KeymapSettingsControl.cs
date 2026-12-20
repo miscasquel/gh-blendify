@@ -49,7 +49,7 @@ namespace Blendify
                 var actionLabel = new Label
                 {
                     AutoSize = true,
-                    MaximumSize = new Size(290, 0),
+                    MaximumSize = new Size(ContentWidth, 0),
                     Margin = new Padding(0, 8, 0, 1),
                     Text = BlendifyOptions.ActionName(action) + "\n" + BlendifyOptions.ActionDescription(action),
                 };
@@ -80,7 +80,7 @@ namespace Blendify
             var suppressLabel = new Label
             {
                 AutoSize = true,
-                MaximumSize = new Size(290, 0),
+                MaximumSize = new Size(ContentWidth, 0),
                 Margin = new Padding(0, 10, 0, 2),
                 Text = "Suppress auto-connect\nHold while dropping a node on a wire to leave its inputs unconnected.",
             };
@@ -118,9 +118,8 @@ namespace Blendify
 
             _status = new Label
             {
-                AutoSize = true,
-                MaximumSize = new Size(290, 0),
-                MinimumSize = new Size(0, 34),
+                AutoSize = false,
+                Size = new Size(ContentWidth, 64),
                 ForeColor = SystemColors.GrayText,
                 Margin = new Padding(0, 2, 0, 0),
                 Text = "Any key/mouse combination can be bound. Unbound gestures fall back to Grasshopper.",
@@ -135,6 +134,8 @@ namespace Blendify
             _captureBox.KeyPress += OnCaptureKeyPress;
             _captureBox.MouseDown += OnCaptureMouseDown;
             _captureBox.MouseUp += OnCaptureMouseUp;
+            _captureBox.MouseCaptureChanged += OnCaptureMouseCaptureChanged;
+            _captureBox.LostFocus += OnCaptureLostFocus;
             _captureTimer.Tick += OnCaptureTimerTick;
             RefreshFromSettings();
         }
@@ -221,8 +222,15 @@ namespace Blendify
             if (_captureForm != null)
                 _captureForm.Deactivate += OnCaptureFormDeactivate;
             _captureBox.Select();
-            _captureBox.Focus();
-            _captureBox.Capture = true;
+            bool focused = _captureBox.Focus();
+            if (focused)
+                _captureBox.Capture = true;
+            if (!focused || !_captureBox.Focused || !_captureBox.Capture)
+            {
+                StopCapture();
+                SetStatus("Could not start input capture. Click Change and try again.", true);
+                return;
+            }
             _captureTimer.Start();
         }
 
@@ -252,32 +260,43 @@ namespace Blendify
                 _captureForm.Deactivate -= OnCaptureFormDeactivate;
                 _captureForm = null;
             }
-            if (_captureBox.Capture)
-                _captureBox.Capture = false;
-            if (_capturingAction == null)
-                return;
-
-            var action = _capturingAction.Value;
+            var action = _capturingAction;
             _capturingAction = null;
             _recorder = null;
+            if (_captureBox.Capture)
+                _captureBox.Capture = false;
+            if (!action.HasValue)
+                return;
+
             foreach (var pair in _changeButtons)
                 pair.Value.Text = "Change…";
-            if (_changeButtons.TryGetValue(action, out var button))
+            if (_changeButtons.TryGetValue(action.Value, out var button))
                 button.Focus();
         }
 
-        private void CancelCapture()
+        private void CancelCapture(string error = null)
         {
             if (_capturingAction == null)
                 return;
             StopCapture();
-            SetStatus("Binding unchanged.", false);
+            SetStatus(error ?? "Binding unchanged.", error != null);
         }
 
         private void OnCaptureFormDeactivate(object sender, EventArgs e)
         {
-            if (_capturingAction != null)
-                CancelCapture();
+            CancelCapture();
+        }
+
+        private void OnCaptureMouseCaptureChanged(object sender, EventArgs e)
+        {
+            if (_capturingAction != null && !_captureBox.Capture)
+                CancelCapture("Input capture was lost. Click Change and try again.");
+        }
+
+        private void OnCaptureLostFocus(object sender, EventArgs e)
+        {
+            if (_capturingAction != null && !_captureBox.Focused)
+                CancelCapture("Input capture was interrupted. Click Change and try again.");
         }
 
         private void OnCaptureKeyDown(object sender, KeyEventArgs e)
@@ -336,6 +355,11 @@ namespace Blendify
         {
             if (_capturingAction == null)
                 return;
+            if (!_captureBox.Focused || !_captureBox.Capture)
+            {
+                CancelCapture("Input capture was interrupted. Click Change and try again.");
+                return;
+            }
             _recorder.Sync(InputMapping.GetHeldModifiers());
             AfterCaptureInput();
         }
@@ -369,9 +393,7 @@ namespace Blendify
             var conflict = BlendifySettings.Current.FindChordConflict(action, chord);
             if (conflict.HasValue)
             {
-                SetStatus(
-                    "Already assigned to " + BlendifyOptions.ActionName(conflict.Value) + ".",
-                    true);
+                SetStatus("Conflicts with " + BlendifyOptions.ActionName(conflict.Value) + ".", true);
                 return;
             }
 

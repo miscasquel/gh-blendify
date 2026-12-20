@@ -10,9 +10,16 @@ namespace Blendify
     /// <summary>Shared layout, live-update and cleanup plumbing for settings controls.</summary>
     internal abstract class SettingsControlBase : UserControl
     {
+        protected const int ContentWidth = 290;
+
+        private const int DefaultControlWidth = 312;
+
+        private readonly bool _subscribedToSettings;
+        private bool _saveErrorShown;
+
         protected bool Updating { get; private set; }
 
-        protected SettingsControlBase()
+        protected SettingsControlBase(bool subscribeToSettings = true)
         {
             AutoScaleMode = AutoScaleMode.Font;
             var font = SystemFonts.MessageBoxFont;
@@ -20,10 +27,14 @@ namespace Blendify
                 Font = font;
             BackColor = SystemColors.Control;
             Padding = new Padding(8);
-            BlendifySettings.Changed += HandleSettingsChanged;
+            _subscribedToSettings = subscribeToSettings;
+            if (subscribeToSettings)
+                BlendifySettings.Changed += HandleSettingsChanged;
         }
 
-        protected abstract void RefreshFromSettings();
+        protected virtual void RefreshFromSettings()
+        {
+        }
 
         protected void RunUpdate(Action action)
         {
@@ -43,10 +54,38 @@ namespace Blendify
         {
             if (Updating)
                 return;
-            BlendifySettings.Update(change(BlendifySettings.Current));
+            bool saved = BlendifySettings.Update(change(BlendifySettings.Current));
+            if (saved)
+            {
+                _saveErrorShown = false;
+                return;
+            }
+            if (!_saveErrorShown)
+            {
+                _saveErrorShown = true;
+                ShowSaveError();
+            }
         }
 
-        protected void FinishLayout(TableLayoutPanel table, int width = 312)
+        protected void ShowSaveError()
+        {
+            const string message = "Blendify could not save preferences: ";
+            var owner = FindForm();
+            if (owner != null)
+            {
+                MessageBox.Show(
+                    owner, message + BlendifySettings.LastSaveError, "Blendify",
+                    MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            }
+            else
+            {
+                MessageBox.Show(
+                    message + BlendifySettings.LastSaveError, "Blendify",
+                    MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            }
+        }
+
+        protected void FinishLayout(TableLayoutPanel table, int width = DefaultControlWidth)
         {
             Controls.Add(table);
             Width = width;
@@ -76,7 +115,7 @@ namespace Blendify
             {
                 AutoSize = true,
                 Margin = new Padding(0, 0, 0, 8),
-                MaximumSize = new Size(290, 0),
+                MaximumSize = new Size(ContentWidth, 0),
                 Text = text,
             };
         }
@@ -120,7 +159,7 @@ namespace Blendify
 
         protected override void Dispose(bool disposing)
         {
-            if (disposing)
+            if (disposing && _subscribedToSettings)
                 BlendifySettings.Changed -= HandleSettingsChanged;
             base.Dispose(disposing);
         }

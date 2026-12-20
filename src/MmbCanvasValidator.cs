@@ -23,7 +23,7 @@ namespace Blendify
             if ((Control.MouseButtons & MouseButtons.Middle) != MouseButtons.None
                 && BlendifySettings.Current.TryMatchChord(
                     GestureButton.Middle,
-                    InputMapping.ToModifiers(Control.ModifierKeys),
+                    InputMapping.GetHeldModifiers(),
                     InputMapping.IsKeyDown,
                     out _))
                 return false;

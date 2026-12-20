@@ -49,7 +49,7 @@ namespace Blendify
             var box = new CheckBox
             {
                 AutoSize = true,
-                MaximumSize = new Size(290, 0),
+                MaximumSize = new Size(ContentWidth, 0),
                 Margin = new Padding(0, 3, 0, 3),
                 Text = text,
             };
@@ -74,8 +74,8 @@ namespace Blendify
                 "Blendify",
                 MessageBoxButtons.OKCancel,
                 MessageBoxIcon.Question);
-            if (result == DialogResult.OK)
-                BlendifySettings.ResetAll();
+            if (result == DialogResult.OK && !BlendifySettings.ResetAll())
+                ShowSaveError();
         }
 
         protected override void RefreshFromSettings()

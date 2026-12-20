@@ -91,7 +91,7 @@ namespace Blendify
         private bool TryBeginBoundGesture(MouseButtons button, GH_CanvasMouseEvent mouseEvent)
         {
             var gestureButton = InputMapping.ToGestureButton(button);
-            var modifiers = InputMapping.ToModifiers(Control.ModifierKeys);
+            var modifiers = InputMapping.GetHeldModifiers();
             if (!BlendifySettings.Current.TryMatchChord(
                 gestureButton, modifiers, InputMapping.IsKeyDown, out var action))
                 return false;
@@ -293,7 +293,7 @@ namespace Blendify
             var options = BlendifySettings.Current;
             if (!options.AutoInsertEnabled
                 || !_leftDown || candidate == null || document == null
-                || options.IsInsertConnectSuppressed(InputMapping.ToModifiers(Control.ModifierKeys))
+                || options.IsInsertConnectSuppressed(InputMapping.GetHeldModifiers())
                 || !DistanceExceeds(e.ControlLocation, _leftDownControl, InsertDragThreshold)
                 || !CandidateHasMoved(candidate)
                 || !canvas.ClientRectangle.Contains(e.ControlLocation)

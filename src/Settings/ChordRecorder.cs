@@ -7,8 +7,8 @@ namespace Blendify
 {
     /// <summary>
     /// Tracks inputs held while recording a binding. The recorded chord is the largest set
-    /// of inputs held down together at any moment; the owner saves it when all inputs are
-    /// released.
+    /// of inputs held down together at any moment (latest wins on ties); the owner saves it
+    /// when all inputs are released. At most one mouse button is kept.
     /// </summary>
     internal sealed class ChordRecorder
     {
@@ -66,7 +66,10 @@ namespace Blendify
 
         private void CaptureSnapshot()
         {
-            int weight = ModifierCount(_heldModifiers) + _heldKeys.Count + _heldButtons.Count;
+            // A chord binds one mouse button; extra simultaneously held buttons do not
+            // inflate the snapshot weight.
+            int buttonWeight = _heldButtons.Count > 0 ? 1 : 0;
+            int weight = ModifierCount(_heldModifiers) + _heldKeys.Count + buttonWeight;
             if (weight == 0 || weight < _recordedWeight)
                 return;
 
