@@ -105,12 +105,7 @@ namespace Blendify
             table.SetColumnSpan(suppressPanel, 3);
             row++;
 
-            var reset = ActionButton("Reset keymap to defaults");
-            reset.Margin = new Padding(0, 10, 0, 6);
-            reset.Click += (s, e) => ResetKeymap();
-            table.Controls.Add(reset, 0, row);
-            table.SetColumnSpan(reset, 3);
-            row++;
+            AddResetButton(table, row++, "Reset keymap to defaults", ResetKeymap, 3);
 
             _captureSurface.Dock = DockStyle.Fill;
             _captureSurface.Margin = new Padding(0, 2, 0, 0);

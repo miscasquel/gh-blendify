@@ -30,10 +30,7 @@ namespace Blendify
             AddCheck(table, 4, "Compact profiler labels (replace GH tags)",
                 o => o.CompactProfilerEnabled, (o, v) => o with { CompactProfilerEnabled = v });
 
-            var reset = ActionButton("Reset all Blendify settings to defaults");
-            reset.Margin = new Padding(0, 10, 0, 2);
-            reset.Click += (s, e) => ResetAll();
-            table.Controls.Add(reset, 0, 5);
+            AddResetButton(table, 5, "Reset all Blendify settings to defaults", ResetAll, 1);
 
             FinishLayout(table);
             RefreshFromSettings();
@@ -118,9 +115,7 @@ namespace Blendify
             AddColorRow(table, row++, "Node insertion wire highlight",
                 o => o.InsertHighlightColor, (o, c) => o with { InsertHighlightColor = c });
 
-            var reset = ActionButton("Reset colours to defaults");
-            reset.Margin = new Padding(0, 12, 0, 2);
-            reset.Click += (s, e) =>
+            AddResetButton(table, row, "Reset colours to defaults", () =>
             {
                 var defaults = BlendifyOptions.Default;
                 Apply(o => o with
@@ -131,9 +126,7 @@ namespace Blendify
                     CutHighlightColor = defaults.CutHighlightColor,
                     InsertHighlightColor = defaults.InsertHighlightColor,
                 });
-            };
-            table.Controls.Add(reset, 0, row);
-            table.SetColumnSpan(reset, 2);
+            });
 
             FinishLayout(table);
             RefreshFromSettings();
@@ -247,15 +240,6 @@ namespace Blendify
             table.Controls.Add(caption, 0, row);
             table.Controls.Add(box, 1, row);
             _boxes.Add((box, get));
-        }
-
-        protected static void AddResetButton(TableLayoutPanel table, int row, string text, Action reset)
-        {
-            var button = ActionButton(text);
-            button.Margin = new Padding(0, 12, 0, 2);
-            button.Click += (s, e) => reset();
-            table.Controls.Add(button, 0, row);
-            table.SetColumnSpan(button, 2);
         }
 
         protected override void RefreshFromSettings()

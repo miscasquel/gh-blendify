@@ -180,7 +180,8 @@ src/
   ProfilerOverlay.cs           compact solve-time labels over components and groups
   Settings/
     BlendifyOptions.cs         pure preference model, keymap actions and defaults
-    InputChord.cs              chord types, key tokens, parsing and validation
+    InputChord.cs              chord types, parsing, validation and matching
+    ChordKeys.cs               virtual-key token parsing and formatting
     BlendifySettings.cs        settings lifecycle, legacy migration and change broadcast
     BlendifySettingsCodec.cs   versioned XML persistence with fault-tolerant parsing
     InputMapping.cs            WinForms and physical input-state mapping

@@ -188,6 +188,21 @@ namespace Blendify
             };
         }
 
+        protected static void AddResetButton(
+            TableLayoutPanel table,
+            int row,
+            string text,
+            Action reset,
+            int columnSpan = 2)
+        {
+            var button = ActionButton(text);
+            button.Margin = new Padding(0, 10, 0, 2);
+            button.Click += (s, e) => reset();
+            table.Controls.Add(button, 0, row);
+            if (columnSpan > 1)
+                table.SetColumnSpan(button, columnSpan);
+        }
+
         private void HandleSettingsChanged()
         {
             if (IsDisposed || Disposing)

@@ -20,6 +20,7 @@
     <Compile Include="../../src/SocketMatching.cs" Link="SocketMatching.cs" />
     <Compile Include="../../src/Settings/BlendifyOptions.cs" Link="BlendifyOptions.cs" />
     <Compile Include="../../src/Settings/InputChord.cs" Link="InputChord.cs" />
+    <Compile Include="../../src/Settings/ChordKeys.cs" Link="ChordKeys.cs" />
     <Compile Include="../../src/Settings/ChordRecorder.cs" Link="ChordRecorder.cs" />
     <Compile Include="../../src/Settings/KeyCaptureController.cs" Link="KeyCaptureController.cs" />
     <Compile Include="../../src/Settings/BlendifySettingsCodec.cs" Link="BlendifySettingsCodec.cs" />
