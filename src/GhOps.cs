@@ -21,7 +21,12 @@ namespace Blendify
 
     /// <summary>Prepared wire insertion; Input is optional and Output feeds the wire target.</summary>
     internal readonly record struct WireInsertion(
-        IGH_Param WireSource, IGH_Param WireTarget, IGH_Param Input, IGH_Param Output);
+        IGH_Param WireSource,
+        IGH_Param WireTarget,
+        IGH_Param Input,
+        IGH_Param Output,
+        IGH_DocumentObject Inserted,
+        RectangleF InsertedBounds);
 
     /// <summary>Document wire queries and mutations, mirroring Grasshopper's undo records.</summary>
     internal static class GhOps
@@ -354,7 +359,7 @@ namespace Blendify
                 float distance = WireGeometry.DistanceToWire(gripA, gripB, cursor);
                 if (!best.HasValue || distance < bestDistance)
                 {
-                    best = new WireInsertion(wireSource, wireTarget, input, output);
+                    best = new WireInsertion(wireSource, wireTarget, input, output, obj, bounds);
                     bestDistance = distance;
                 }
             }
@@ -375,17 +380,91 @@ namespace Blendify
                 || insertion.Output == null)
                 return;
 
-            RecordWireActions(
-                document,
-                "Blendify: Insert Into Wire",
-                new[] { insertion.Input, insertion.WireTarget });
+            var shifted = PlanInsertionShift(document, insertion, out float shift);
+
+            const string title = "Blendify: Insert Into Wire";
+            GH_UndoRecord record;
+            if (shifted.Count > 0)
+            {
+                var pivoted = new List<IGH_DocumentObject>(shifted.Count + 1) { insertion.Inserted };
+                pivoted.AddRange(shifted);
+                record = document.UndoUtil.CreatePivotEvent(title, pivoted);
+            }
+            else
+            {
+                record = new GH_UndoRecord(title);
+            }
+            AddWireActions(record, new[] { insertion.Input, insertion.WireTarget });
 
             if (insertion.Input != null)
                 insertion.Input.AddSource(insertion.WireSource);
 
             insertion.WireTarget.ReplaceSource(insertion.WireSource, insertion.Output);
 
+            foreach (var obj in shifted)
+            {
+                var attributes = obj.Attributes;
+                var pivot = attributes.Pivot;
+                attributes.Pivot = new PointF(pivot.X + shift, pivot.Y);
+                attributes.ExpireLayout();
+                attributes.PerformLayout();
+            }
+
+            if (shifted.Count > 0)
+            {
+                var sourceAttributes = insertion.WireSource.Attributes;
+                var targetAttributes = insertion.WireTarget.Attributes;
+                var insertedAttributes = insertion.Inserted.Attributes;
+                if (sourceAttributes != null && targetAttributes != null && insertedAttributes != null)
+                {
+                    var centreShift = InsertOffset.CentreShift(
+                        insertion.InsertedBounds,
+                        sourceAttributes.OutputGrip,
+                        targetAttributes.InputGrip);
+                    var pivot = insertedAttributes.Pivot;
+                    insertedAttributes.Pivot = new PointF(pivot.X + centreShift.X, pivot.Y + centreShift.Y);
+                    insertedAttributes.ExpireLayout();
+                    insertedAttributes.PerformLayout();
+                }
+            }
+
+            document.UndoUtil.RecordEvent(record);
             document.NewSolution(false);
+        }
+
+        /// <summary>
+        /// When the wire is shorter than 1.3 times the inserted node's width, plans the
+        /// same rightward canvas split as Grasshopper's Alt+LMB split: every non-group
+        /// object whose pivot is right of the insertion point moves by one shift.
+        /// Group outlines follow their moved members. Returns the objects to move.
+        /// </summary>
+        private static List<IGH_DocumentObject> PlanInsertionShift(
+            GH_Document document, WireInsertion insertion, out float shift)
+        {
+            shift = 0f;
+            var moved = new List<IGH_DocumentObject>();
+            var inserted = insertion.Inserted;
+            var insertedAttributes = inserted?.Attributes;
+            var sourceAttributes = insertion.WireSource?.Attributes;
+            var targetAttributes = insertion.WireTarget?.Attributes;
+            if (insertedAttributes == null || sourceAttributes == null || targetAttributes == null)
+                return moved;
+
+            float splitX = insertedAttributes.Pivot.X;
+            float wireSpanX = Math.Abs(targetAttributes.InputGrip.X - sourceAttributes.OutputGrip.X);
+            if (!InsertOffset.TryPlanShift(wireSpanX, insertion.InsertedBounds, out shift))
+                return moved;
+
+            foreach (var obj in document.Objects)
+            {
+                if (obj == null || ReferenceEquals(obj, inserted) || obj is GH_Group)
+                    continue;
+
+                var attributes = obj.Attributes;
+                if (attributes != null && attributes.Pivot.X > splitX)
+                    moved.Add(obj);
+            }
+            return moved;
         }
 
         private static IGH_Param FindBestParam(IGH_DocumentObject obj, IGH_Param other, bool output)

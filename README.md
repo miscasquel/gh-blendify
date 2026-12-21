@@ -10,7 +10,7 @@ Blender-style mouse controls for the Grasshopper canvas (Rhino 8 / 9, Windows an
 | **Shift + right-drag across wires** | On release, insert one Relay per distinct source output among the wires the stroke crosses. Each relay is placed at the midpoint of the stroke/wire intersections for its source and reroutes that source's swept links through itself (one undo step). A trail and wire highlights preview the relays while dragging; a plain Shift+RMB click does nothing. |
 | **Ctrl + right-drag across wires** | Cut every wire the stroke crosses (single undo step). |
 | **Drag a wire from a socket and release without connecting** | Open the component search filtered to components and parameters with a compatible output (when dragged from an input) or input (when dragged from an output), showing suggestions immediately without typing, prioritising exact socket-type matches, matching socket aliases (name/nickname) and core Grasshopper components; the created component is auto-connected to the best weighted compatible socket. |
-| **Drag a node with free outputs onto a wire** | Insert/splice it into a wire its bounding box intersects. Eligible wires highlight while dragging; the eligible wire closest to the cursor is highlighted and used on drop. The wire's source feeds the free node input best matching its data only when none of the node's inputs are connected, and the node's output best matching the wire's target replaces the wire's target source. Otherwise the old source is left unconnected. |
+| **Drag a node with free outputs onto a wire** | Insert/splice it into a wire its bounding box intersects. Eligible wires highlight while dragging; the eligible wire closest to the cursor is highlighted and used on drop. When the wire is shorter than 1.3 times the dragged node's width, the canvas splits to the right of the node's pivot by the node's width (like Grasshopper's Alt+LMB split) and the node is centred on the wire midpoint, in the same undo step. The wire's source feeds the free node input best matching its data only when none of the node's inputs are connected, and the node's output best matching the wire's target replaces the wire's target source. Otherwise the old source is left unconnected. |
 
 With Grasshopper's Profiler widget enabled (*Display → Canvas Widgets → Profiler*),
 Blendify replaces its speech-balloon tags with compact, color-coded solve-time labels
@@ -125,6 +125,11 @@ with Rhino, so there is nothing else to install.
   cable is effectively cut upstream. Hold `Alt` on release to suppress the automatic
   connection (the suppress modifier is configurable in the keymap). Dragging a
   multi-object selection never auto-inserts.
+- When the wire being inserted on is horizontally shorter than 1.3 times the inserted
+  node's width, every non-group object whose pivot is right of the inserted node shifts
+  right by the inserted node's width, mirroring Grasshopper's Alt+LMB canvas split, and
+  the inserted node is centred on the midpoint between the wire grips. Group outlines
+  follow their moved members. The shift, centring and rewiring share one undo step.
 - Keymap bindings match modifiers exactly and are applied live: for example
   `Ctrl+Shift+RMB` is its own unbound chord unless assigned, and clearing the pan binding
   returns plain MMB to Grasshopper's radial menu. The relay and cut defaults remain
@@ -183,6 +188,7 @@ src/
   SearchIndexStore.cs          search-index file, install identity and type keys
   GhOps.cs                     wire queries, insertion, connect/cut with undo
   WireGeometry.cs              pure wire curve, bounds and stroke hit geometry
+  InsertOffset.cs              pure wire-insertion canvas split calculation
   SocketMatching.cs            directed socket compatibility and search-result priority
   MmbInputFilter.cs            claims MMB before Grasshopper's canvas handler
   MmbCanvasValidator.cs        suppresses GH's MMB canvas menu as a backstop

@@ -378,7 +378,8 @@ namespace Blendify
             return ReferenceEquals(first.WireSource, second.WireSource)
                 && ReferenceEquals(first.WireTarget, second.WireTarget)
                 && ReferenceEquals(first.Input, second.Input)
-                && ReferenceEquals(first.Output, second.Output);
+                && ReferenceEquals(first.Output, second.Output)
+                && ReferenceEquals(first.Inserted, second.Inserted);
         }
 
         private void DrawInsertHighlight(GH_Canvas sender)

@@ -12,6 +12,7 @@ namespace Blendify.Tests
         {
             var tests = new List<(string Name, Action Run)>();
             GeometryTests.Register(tests);
+            InsertOffsetTests.Register(tests);
             SocketTests.Register(tests);
             OptionsTests.Register(tests);
             SettingsStoreTests.Register(tests);
