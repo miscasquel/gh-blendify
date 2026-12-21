@@ -5,21 +5,18 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Reflection;
-using System.Security.Cryptography;
-using System.Text;
 using Grasshopper;
 using Grasshopper.Kernel;
 
 namespace Blendify
 {
     /// <summary>
-    /// Stores the persisted search index and fingerprints the installed
-    /// Grasshopper, Rhino and custom-node environment.
+    /// Stores the persisted search index and computes a cheap deterministic identity
+    /// of the installed Grasshopper, Rhino, libraries and component proxies.
     /// </summary>
     internal static class SearchIndexStore
     {
         private const string FileName = "Blendify.search-index.bin";
-        private const string LegacyFileName = "Blendify.search-cache.bin";
         private const long MaxFileBytes = 64L * 1024L * 1024L;
         private const ulong FnvOffset = 14695981039346656037UL;
         private const ulong FnvPrime = 1099511628211UL;
@@ -29,24 +26,6 @@ namespace Blendify
             public Guid Id;
             public string AssemblyName;
             public string Version;
-            public string Location;
-        }
-
-        private sealed class ProxyInfo
-        {
-            public Guid Guid;
-            public Guid LibraryGuid;
-            public string TypeName;
-            public string Location;
-            public bool IsUserObject;
-        }
-
-        private sealed class FileFingerprint
-        {
-            public bool Exists;
-            public long Length;
-            public long LastWriteUtcTicks;
-            public byte[] Sha256;
         }
 
         /// <summary>Loads the latest index snapshot; any failure returns false.</summary>
@@ -69,7 +48,6 @@ namespace Blendify
                         snapshot = null;
                         return false;
                     }
-                    DeleteLegacyBestEffort();
                     return true;
                 }
             }
@@ -80,7 +58,32 @@ namespace Blendify
             }
         }
 
-        /// <summary>Atomically writes the index snapshot and removes the legacy cache.</summary>
+        /// <summary>Reads only the install identity from the saved snapshot header.</summary>
+        public static bool TryReadIdentity(out ulong identity)
+        {
+            identity = 0;
+            string path = PathInSettings(FileName);
+            if (path == null)
+                return false;
+            try
+            {
+                if (!File.Exists(path))
+                    return false;
+                using (var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read))
+                {
+                    if (stream.Length <= 0 || stream.Length > MaxFileBytes)
+                        return false;
+                    return SearchIndexFile.TryReadHeader(stream, out identity);
+                }
+            }
+            catch
+            {
+                identity = 0;
+                return false;
+            }
+        }
+
+        /// <summary>Atomically writes the index snapshot.</summary>
         public static bool TrySave(SearchIndexSnapshot snapshot)
         {
             if (snapshot == null)
@@ -103,7 +106,6 @@ namespace Blendify
                         throw new InvalidDataException("Search index exceeds maximum size.");
                 }
                 File.Move(temporary, path, true);
-                DeleteLegacyBestEffort();
                 return true;
             }
             catch
@@ -120,20 +122,73 @@ namespace Blendify
             }
         }
 
+        public static void DeleteBestEffort()
+        {
+            string path = PathInSettings(FileName);
+            if (path == null)
+                return;
+            try
+            {
+                if (File.Exists(path))
+                    File.Delete(path);
+            }
+            catch
+            {
+            }
+        }
+
         /// <summary>
-        /// Computes a deterministic FNV-1a hash of the schema version, host
-        /// assemblies, installed libraries, proxies and custom-node files.
+        /// Deterministic in-memory FNV-1a hash of schema, host assembly versions,
+        /// loaded library identities and the ordered proxy set with user-object
+        /// metadata. No file contents or timestamps are read.
         /// </summary>
         public static ulong ComputeInstallIdentity(IReadOnlyList<IGH_ObjectProxy> proxies)
         {
             ulong hash = FnvOffset;
             MixInt(ref hash, SearchIndexFile.SchemaVersion);
-            MixAssemblyIdentity(ref hash, typeof(Rhino.RhinoApp));
-            MixAssemblyIdentity(ref hash, typeof(Instances));
+            MixString(ref hash, AssemblyIdentity(typeof(Rhino.RhinoApp)));
+            MixString(ref hash, AssemblyIdentity(typeof(Instances)));
             MixLibraries(ref hash);
-            List<ProxyInfo> records = SnapshotProxies(proxies);
-            MixProxies(ref hash, records);
-            MixCustomNodes(ref hash, records);
+
+            int count = proxies?.Count ?? 0;
+            MixInt(ref hash, count);
+            for (int i = 0; i < count; i++)
+            {
+                var proxy = proxies[i];
+                if (proxy == null)
+                {
+                    MixByte(ref hash, 0);
+                    continue;
+                }
+                MixByte(ref hash, 1);
+                bool userObject = true;
+                try
+                {
+                    Guid guid = proxy.Guid;
+                    Guid libraryGuid = proxy.LibraryGuid;
+                    Type type = proxy.Type;
+                    MixGuid(ref hash, guid);
+                    MixGuid(ref hash, libraryGuid);
+                    MixString(ref hash, type?.AssemblyQualifiedName);
+                    userObject = type == null;
+                    MixInt(ref hash, (int)proxy.Exposure);
+                }
+                catch
+                {
+                }
+                if (userObject)
+                {
+                    try
+                    {
+                        MixString(ref hash, proxy.Desc?.Name);
+                        MixString(ref hash, proxy.Desc?.NickName);
+                        MixString(ref hash, proxy.Location);
+                    }
+                    catch
+                    {
+                    }
+                }
+            }
             return hash;
         }
 
@@ -256,52 +311,16 @@ namespace Blendify
             }
         }
 
-        private static void DeleteLegacyBestEffort()
+        private static string AssemblyIdentity(Type marker)
         {
-            string path = PathInSettings(LegacyFileName);
-            if (path == null)
-                return;
             try
             {
-                if (File.Exists(path))
-                    File.Delete(path);
+                return marker?.Assembly?.FullName;
             }
             catch
             {
+                return null;
             }
-        }
-
-        private static void MixAssemblyIdentity(ref ulong hash, Type marker)
-        {
-            Assembly assembly = null;
-            try
-            {
-                assembly = marker?.Assembly;
-            }
-            catch
-            {
-            }
-
-            string fullName = null;
-            string location = null;
-            try
-            {
-                fullName = assembly?.FullName;
-            }
-            catch
-            {
-            }
-            try
-            {
-                location = assembly?.Location;
-            }
-            catch
-            {
-            }
-
-            MixString(ref hash, fullName);
-            MixString(ref hash, location);
-            MixFileStat(ref hash, ReadFileFingerprint(location, false));
         }
 
         private static void MixLibraries(ref ulong hash)
@@ -338,13 +357,6 @@ namespace Blendify
                         catch
                         {
                         }
-                        try
-                        {
-                            info.Location = library.Location;
-                        }
-                        catch
-                        {
-                        }
                         libraries.Add(info);
                     }
                 }
@@ -361,10 +373,7 @@ namespace Blendify
                 result = string.CompareOrdinal(a.AssemblyName, b.AssemblyName);
                 if (result != 0)
                     return result;
-                result = string.CompareOrdinal(a.Version, b.Version);
-                if (result != 0)
-                    return result;
-                return string.CompareOrdinal(a.Location, b.Location);
+                return string.CompareOrdinal(a.Version, b.Version);
             });
 
             MixInt(ref hash, libraries.Count);
@@ -373,202 +382,13 @@ namespace Blendify
                 MixGuid(ref hash, library.Id);
                 MixString(ref hash, library.AssemblyName);
                 MixString(ref hash, library.Version);
-                MixString(ref hash, library.Location);
-                MixFileStat(ref hash, ReadFileFingerprint(library.Location, false));
             }
-        }
-
-        private static List<ProxyInfo> SnapshotProxies(IReadOnlyList<IGH_ObjectProxy> proxies)
-        {
-            var records = new List<ProxyInfo>();
-            if (proxies == null)
-                return records;
-            try
-            {
-                for (int i = 0; i < proxies.Count; i++)
-                {
-                    IGH_ObjectProxy proxy = proxies[i];
-                    if (proxy == null)
-                        continue;
-                    var info = new ProxyInfo();
-                    try
-                    {
-                        info.Guid = proxy.Guid;
-                    }
-                    catch
-                    {
-                    }
-                    try
-                    {
-                        info.LibraryGuid = proxy.LibraryGuid;
-                    }
-                    catch
-                    {
-                    }
-                    bool hasType = false;
-                    try
-                    {
-                        Type type = proxy.Type;
-                        hasType = type != null;
-                        info.TypeName = type?.AssemblyQualifiedName;
-                    }
-                    catch
-                    {
-                        hasType = false;
-                    }
-                    try
-                    {
-                        info.Location = proxy.Location;
-                    }
-                    catch
-                    {
-                    }
-                    info.IsUserObject = !hasType && !string.IsNullOrEmpty(info.Location);
-                    records.Add(info);
-                }
-            }
-            catch
-            {
-            }
-
-            records.Sort((a, b) =>
-            {
-                int result = a.Guid.CompareTo(b.Guid);
-                if (result != 0)
-                    return result;
-                result = a.LibraryGuid.CompareTo(b.LibraryGuid);
-                if (result != 0)
-                    return result;
-                result = string.CompareOrdinal(a.TypeName, b.TypeName);
-                if (result != 0)
-                    return result;
-                return string.CompareOrdinal(a.Location, b.Location);
-            });
-            return records;
-        }
-
-        private static void MixProxies(ref ulong hash, List<ProxyInfo> proxies)
-        {
-            MixInt(ref hash, proxies.Count);
-            foreach (var proxy in proxies)
-            {
-                MixGuid(ref hash, proxy.Guid);
-                MixGuid(ref hash, proxy.LibraryGuid);
-                MixString(ref hash, proxy.TypeName);
-                MixString(ref hash, proxy.Location);
-            }
-        }
-
-        private static void MixCustomNodes(ref ulong hash, List<ProxyInfo> proxies)
-        {
-            var custom = new List<ProxyInfo>();
-            foreach (var proxy in proxies)
-            {
-                if (proxy.IsUserObject)
-                    custom.Add(proxy);
-            }
-            custom.Sort((a, b) =>
-            {
-                int result = string.CompareOrdinal(a.Location, b.Location);
-                if (result != 0)
-                    return result;
-                result = a.Guid.CompareTo(b.Guid);
-                if (result != 0)
-                    return result;
-                return a.LibraryGuid.CompareTo(b.LibraryGuid);
-            });
-
-            MixInt(ref hash, custom.Count);
-            var fingerprints = new Dictionary<string, FileFingerprint>(StringComparer.Ordinal);
-            foreach (var proxy in custom)
-            {
-                if (!fingerprints.TryGetValue(proxy.Location, out var fingerprint))
-                {
-                    fingerprint = ReadFileFingerprint(proxy.Location, true);
-                    fingerprints.Add(proxy.Location, fingerprint);
-                }
-                MixGuid(ref hash, proxy.Guid);
-                MixString(ref hash, proxy.Location);
-                MixFileStat(ref hash, fingerprint);
-                MixFileDigest(ref hash, fingerprint);
-            }
-        }
-
-        private static FileFingerprint ReadFileFingerprint(string path, bool computeHash)
-        {
-            var result = new FileFingerprint
-            {
-                Length = -1,
-                LastWriteUtcTicks = -1,
-            };
-            if (string.IsNullOrEmpty(path))
-                return result;
-            try
-            {
-                var info = new FileInfo(path);
-                if (!info.Exists)
-                    return result;
-                result.Length = info.Length;
-                result.LastWriteUtcTicks = info.LastWriteTimeUtc.Ticks;
-                if (computeHash)
-                {
-                    using (var stream = new FileStream(
-                        path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
-                    {
-                        result.Sha256 = SHA256.HashData(stream);
-                    }
-                }
-                result.Exists = true;
-            }
-            catch
-            {
-                result.Exists = false;
-                result.Length = -1;
-                result.LastWriteUtcTicks = -1;
-                result.Sha256 = null;
-            }
-            return result;
-        }
-
-        private static void MixFileStat(ref ulong hash, FileFingerprint fingerprint)
-        {
-            if (fingerprint == null || !fingerprint.Exists)
-            {
-                MixByte(ref hash, 0);
-                MixLong(ref hash, -1);
-                MixLong(ref hash, -1);
-                return;
-            }
-            MixByte(ref hash, 1);
-            MixLong(ref hash, fingerprint.Length);
-            MixLong(ref hash, fingerprint.LastWriteUtcTicks);
-        }
-
-        private static void MixFileDigest(ref ulong hash, FileFingerprint fingerprint)
-        {
-            if (fingerprint == null || !fingerprint.Exists
-                || fingerprint.Sha256 == null || fingerprint.Sha256.Length == 0)
-            {
-                MixByte(ref hash, 0);
-                return;
-            }
-            MixByte(ref hash, 1);
-            MixInt(ref hash, fingerprint.Sha256.Length);
-            MixBytes(ref hash, fingerprint.Sha256);
         }
 
         private static void MixByte(ref ulong hash, byte value)
         {
             hash ^= value;
             hash *= FnvPrime;
-        }
-
-        private static void MixBytes(ref ulong hash, byte[] bytes)
-        {
-            if (bytes == null)
-                return;
-            for (int i = 0; i < bytes.Length; i++)
-                MixByte(ref hash, bytes[i]);
         }
 
         private static void MixInt(ref ulong hash, int value)
@@ -578,29 +398,28 @@ namespace Blendify
                 MixByte(ref hash, (byte)(v >> (i * 8)));
         }
 
-        private static void MixLong(ref ulong hash, long value)
-        {
-            ulong v = unchecked((ulong)value);
-            for (int i = 0; i < 8; i++)
-                MixByte(ref hash, (byte)(v >> (i * 8)));
-        }
-
         private static void MixGuid(ref ulong hash, Guid value)
         {
-            MixBytes(ref hash, value.ToByteArray());
+            Span<byte> bytes = stackalloc byte[16];
+            value.TryWriteBytes(bytes);
+            for (int i = 0; i < bytes.Length; i++)
+                MixByte(ref hash, bytes[i]);
         }
 
         private static void MixString(ref ulong hash, string value)
         {
             if (value == null)
             {
-                MixByte(ref hash, 0);
+                MixInt(ref hash, -1);
                 return;
             }
-            MixByte(ref hash, 1);
-            byte[] bytes = Encoding.UTF8.GetBytes(value);
-            MixInt(ref hash, bytes.Length);
-            MixBytes(ref hash, bytes);
+            MixInt(ref hash, value.Length);
+            for (int i = 0; i < value.Length; i++)
+            {
+                char c = value[i];
+                MixByte(ref hash, (byte)(c & 0xFF));
+                MixByte(ref hash, (byte)(c >> 8));
+            }
         }
     }
 }

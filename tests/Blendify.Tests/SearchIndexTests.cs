@@ -18,6 +18,7 @@ namespace Blendify.Tests
             tests.Add(("search index file rejects truncated and random data", TruncatedAndRandom));
             tests.Add(("search index file rejects wrong header", WrongHeader));
             tests.Add(("search index file rejects trailing data", TrailingData));
+            tests.Add(("search index file reads header identity", HeaderIdentity));
             tests.Add(("search index file rejects out-of-range bounds", InvalidBounds));
         }
 
@@ -229,6 +230,26 @@ namespace Blendify.Tests
             AssertRejected(
                 Raw(Magic, SearchIndexFile.SchemaVersion + 1, WriteEmptyCounts),
                 "wrong schema version");
+        }
+
+        private static void HeaderIdentity()
+        {
+            var expected = CreateSnapshot();
+            byte[] bytes;
+            using (var stream = new MemoryStream())
+            {
+                SearchIndexFile.Write(stream, expected);
+                bytes = stream.ToArray();
+            }
+            using (var stream = new MemoryStream(bytes))
+            {
+                Assert.True(SearchIndexFile.TryReadHeader(stream, out ulong identity), "header reads");
+                Assert.True(identity == expected.InstallIdentity, "header identity matches");
+            }
+            using (var stream = new MemoryStream(new byte[] { 1, 2, 3 }))
+            {
+                Assert.True(!SearchIndexFile.TryReadHeader(stream, out _), "short header rejected");
+            }
         }
 
         private static void TrailingData()

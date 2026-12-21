@@ -123,6 +123,31 @@ namespace Blendify
             }
         }
 
+        /// <summary>
+        /// Reads only the magic, schema and install identity without parsing the entries.
+        /// </summary>
+        public static bool TryReadHeader(Stream stream, out ulong installIdentity)
+        {
+            installIdentity = 0;
+            if (stream == null)
+                return false;
+            try
+            {
+                using (var reader = new BinaryReader(stream, Utf8, true))
+                {
+                    if (reader.ReadInt32() != Magic || reader.ReadInt32() != SchemaVersion)
+                        return false;
+                    installIdentity = reader.ReadUInt64();
+                    return true;
+                }
+            }
+            catch
+            {
+                installIdentity = 0;
+                return false;
+            }
+        }
+
         private static SearchIndexSnapshot Read(Stream stream)
         {
             using (var reader = new BinaryReader(stream, Utf8, true))

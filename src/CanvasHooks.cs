@@ -20,12 +20,13 @@ namespace Blendify
             if (canvas == null)
                 return;
 
-            // Load or build the search index synchronously while the component server is ready.
-            if (!SearchEngine.Initialize())
+            // Load or validate the search index; a valid saved index loads on the worker,
+            // while a missing or changed index is rebuilt synchronously here.
+            if (!SearchEngine.Initialize(canvas))
             {
                 void Retry(GH_Canvas sender)
                 {
-                    if (!SearchEngine.Initialize())
+                    if (!SearchEngine.Initialize(sender))
                         return;
                     canvas.CanvasPostPaintObjects -= Retry;
                 }

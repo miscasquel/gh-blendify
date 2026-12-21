@@ -5,6 +5,7 @@ using System;
 using System.Collections.Generic;
 using System.Threading;
 using Grasshopper;
+using Grasshopper.GUI.Canvas;
 using Grasshopper.Kernel;
 using Grasshopper.Kernel.Special;
 using Grasshopper.Kernel.Types;
@@ -94,6 +95,8 @@ namespace Blendify
         private static readonly Dictionary<(Type, Type), bool> Conversions =
             new Dictionary<(Type, Type), bool>();
         private static bool _snapshotDirty;
+        private static bool _initialized;
+        private static GH_Canvas _uiCanvas;
 
         // Cross-thread state: worker writes, UI reads without locks.
         private static PreparedMap _prepared;
@@ -204,13 +207,14 @@ namespace Blendify
         private readonly record struct SocketMatch(int Compatibility, bool AliasMatch);
 
         /// <summary>
-        /// Loads the persisted index or builds it synchronously on the UI thread.
-        /// Returns false while the component server is still loading or has no proxies,
-        /// so the caller can retry on the next canvas paint.
+        /// Validates a saved index quickly on the UI thread, then loads and maps it on
+        /// the background worker. Returns false while the component server is still
+        /// loading or has no proxies so the caller can retry on the next canvas paint.
+        /// A missing/changed index is rebuilt synchronously (accepted startup freeze).
         /// </summary>
-        public static bool Initialize()
+        public static bool Initialize(GH_Canvas canvas)
         {
-            if (_catalog != null)
+            if (_initialized)
                 return true;
             try
             {
@@ -219,35 +223,82 @@ namespace Blendify
                 var server = Instances.ComponentServer;
                 if (server == null || server.IsLoading)
                     return false;
-                var proxies = server.ObjectProxies;
-                if (proxies == null || proxies.Count == 0)
-                    return false;
 
                 var proxyMap = SnapshotProxies();
                 if (proxyMap == null || proxyMap.Count == 0)
                     return false;
-
-                IGH_ObjectProxy[] ordered;
-                try
-                {
-                    ordered = OrderProxies(proxyMap);
-                }
-                catch
-                {
-                    ordered = Array.Empty<IGH_ObjectProxy>();
-                }
+                var ordered = OrderProxies(proxyMap);
                 if (ordered.Length == 0)
                     return false;
 
-                ulong identity = 0;
+                Volatile.Write(ref _uiCanvas, canvas);
+                ulong identity = SearchIndexStore.ComputeInstallIdentity(ordered);
+                if (SearchIndexStore.TryReadIdentity(out ulong saved) && saved == identity)
+                {
+                    _initialized = true;
+                    EnsureWorkerStarted();
+                    Enqueue(() => LoadCatalogOnWorker(ordered, identity));
+                    return true;
+                }
+
+                BuildCatalogSynchronously(ordered, identity);
+                _initialized = true;
+                return true;
+            }
+            catch
+            {
+                return false;
+            }
+        }
+
+        private static void BuildCatalogSynchronously(
+            IGH_ObjectProxy[] ordered, ulong identity)
+        {
+            Conversions.Clear();
+            var coreByLibrary = new Dictionary<Guid, bool>();
+            var entries = new CatalogEntry[ordered.Length];
+            var byGuid = new Dictionary<Guid, CatalogEntry>(ordered.Length);
+            for (int i = 0; i < ordered.Length; i++)
+            {
+                var proxy = ordered[i];
+                CatalogEntry entry;
                 try
                 {
-                    identity = SearchIndexStore.ComputeInstallIdentity(ordered);
+                    entry = CreateEntry(proxy, coreByLibrary);
                 }
                 catch
                 {
+                    entry = new CatalogEntry
+                    {
+                        Guid = SafeGuid(proxy),
+                        Proxy = proxy,
+                        Name = string.Empty,
+                        Core = false,
+                        Exposure = GH_Exposure.hidden,
+                        Signature = SocketSignature.Empty,
+                    };
                 }
+                entries[i] = entry;
+                if (entry != null && !byGuid.ContainsKey(entry.Guid))
+                    byGuid[entry.Guid] = entry;
+            }
 
+            Volatile.Write(ref _prepared, (PreparedMap)null);
+            Volatile.Write(ref _catalog, new SearchCatalog
+            {
+                InstallIdentity = identity,
+                Entries = entries,
+                ByGuid = byGuid,
+            });
+            _snapshotDirty = true;
+            SaveSnapshotIfDirty();
+        }
+
+        private static void LoadCatalogOnWorker(
+            IGH_ObjectProxy[] ordered, ulong identity)
+        {
+            try
+            {
                 if (TryLoadCatalog(identity, ordered, out var loaded, out var loadedConversions))
                 {
                     Conversions.Clear();
@@ -258,52 +309,47 @@ namespace Blendify
                     }
                     _snapshotDirty = false;
                     Volatile.Write(ref _prepared, (PreparedMap)null);
-                    _catalog = loaded;
-                    return true;
+                    Volatile.Write(ref _catalog, loaded);
+                    return;
                 }
-
-                Conversions.Clear();
-                var coreByLibrary = new Dictionary<Guid, bool>();
-                var entries = new CatalogEntry[ordered.Length];
-                var byGuid = new Dictionary<Guid, CatalogEntry>(ordered.Length);
-                for (int i = 0; i < ordered.Length; i++)
-                {
-                    var proxy = ordered[i];
-                    CatalogEntry entry;
-                    try
-                    {
-                        entry = CreateEntry(proxy, coreByLibrary);
-                    }
-                    catch
-                    {
-                        entry = new CatalogEntry
-                        {
-                            Guid = SafeGuid(proxy),
-                            Proxy = proxy,
-                            Name = string.Empty,
-                            Core = false,
-                            Exposure = GH_Exposure.hidden,
-                            Signature = SocketSignature.Empty,
-                        };
-                    }
-                    entries[i] = entry;
-                    if (entry != null && !byGuid.ContainsKey(entry.Guid))
-                        byGuid[entry.Guid] = entry;
-                }
-
-                _catalog = new SearchCatalog
-                {
-                    InstallIdentity = identity,
-                    Entries = entries,
-                    ByGuid = byGuid,
-                };
-                _snapshotDirty = true;
-                SaveSnapshotIfDirty();
-                return true;
             }
             catch
             {
-                return false;
+            }
+
+            // Header matched but the body is corrupt or no longer resolvable: rebuild
+            // synchronously on the UI thread (same accepted startup freeze).
+            var canvas = Volatile.Read(ref _uiCanvas);
+            if (canvas == null || canvas.IsDisposed)
+            {
+                SearchIndexStore.DeleteBestEffort();
+                return;
+            }
+            using (var done = new ManualResetEventSlim(false))
+            {
+                try
+                {
+                    canvas.BeginInvoke((Action)(() =>
+                    {
+                        try
+                        {
+                            if (_catalog == null)
+                                BuildCatalogSynchronously(ordered, identity);
+                        }
+                        catch
+                        {
+                        }
+                        finally
+                        {
+                            done.Set();
+                        }
+                    }));
+                    done.Wait();
+                }
+                catch
+                {
+                    SearchIndexStore.DeleteBestEffort();
+                }
             }
         }
 
@@ -334,17 +380,6 @@ namespace Blendify
         {
             if (request == null || ticket == null || completed == null || ticket.IsCancelled)
                 return;
-            if (_catalog == null)
-            {
-                try
-                {
-                    completed(new SearchResult { Hits = Array.Empty<RankedHit>() });
-                }
-                catch
-                {
-                }
-                return;
-            }
             EnsureWorkerStarted();
             Enqueue(() => HandleSubmit(request, ticket, completed));
         }
@@ -377,8 +412,6 @@ namespace Blendify
                 ? Array.Empty<string>()
                 : (string[])draggedAliases.Clone();
 
-            if (_catalog == null)
-                return;
             EnsureWorkerStarted();
             Enqueue(() => HandlePrefetch(draggedType, draggedAliases, draggedFromInput, weights, limit));
         }
@@ -564,25 +597,13 @@ namespace Blendify
                     var outputs = ToPorts(saved.Outputs, types);
                     if (inputs == null || outputs == null)
                         return false;
-                    string loadedName = saved.Name ?? string.Empty;
-                    GH_Exposure loadedExposure = (GH_Exposure)saved.Exposure;
-                    try
-                    {
-                        string liveName = proxy.Desc?.Name;
-                        if (liveName != null)
-                            loadedName = liveName;
-                        loadedExposure = proxy.Exposure;
-                    }
-                    catch
-                    {
-                    }
                     var entry = new CatalogEntry
                     {
                         Guid = saved.Guid,
                         Proxy = proxy,
-                        Name = loadedName,
+                        Name = saved.Name ?? string.Empty,
                         Core = saved.CoreLibrary,
-                        Exposure = loadedExposure,
+                        Exposure = (GH_Exposure)saved.Exposure,
                         Signature = new SocketSignature(inputs, outputs),
                     };
                     entries[i] = entry;
