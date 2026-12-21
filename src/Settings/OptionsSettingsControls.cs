@@ -40,6 +40,8 @@ namespace Blendify
             int row = AddInfo(table, 0, "Enable or disable Blendify's canvas behaviours. Changes apply immediately.");
             AddCheck(table, row++, "Auto-insert a dragged node into an intersecting wire",
                 o => o.AutoInsertEnabled, (o, v) => o with { AutoInsertEnabled = v });
+            AddCheck(table, row++, "Push canvas right when inserting into a short wire",
+                o => o.InsertOffsetEnabled, (o, v) => o with { InsertOffsetEnabled = v });
             AddCheck(table, row++, "Open search on unconnected wire drop",
                 o => o.OpenSearchOnWireDropEnabled, (o, v) => o with { OpenSearchOnWireDropEnabled = v });
             AddCheck(table, row++, "Auto-connect the component created by search",

@@ -27,6 +27,7 @@ namespace Blendify.Tests
             CutChord = new InputChord(GestureButton.Left, Modifiers.Control),
             SuppressInsertConnectModifiers = Modifiers.Control | Modifiers.Shift,
             AutoInsertEnabled = false,
+            InsertOffsetEnabled = false,
             OpenSearchOnWireDropEnabled = false,
             AutoConnectCreatedComponent = false,
             CompactProfilerEnabled = false,
@@ -95,6 +96,7 @@ namespace Blendify.Tests
                     "keymap.cut=None",
                     "keymap.suppressInsertConnect=8",
                     "behaviour.autoInsert=notbool",
+                    "behaviour.insertOffset=notbool",
                     "behaviour.openSearchOnWireDrop=false",
                     "profiler.size=nan",
                     "profiler.zero=nan",
@@ -111,6 +113,7 @@ namespace Blendify.Tests
                 Assert.True(!o.CutChord.IsBound, "explicit unbound kept");
                 Assert.True(o.SuppressInsertConnectModifiers == d.SuppressInsertConnectModifiers, "invalid mask fallback");
                 Assert.True(o.AutoInsertEnabled == d.AutoInsertEnabled, "invalid bool fallback");
+                Assert.True(o.InsertOffsetEnabled == d.InsertOffsetEnabled, "invalid insert offset fallback");
                 Assert.True(!o.OpenSearchOnWireDropEnabled, "valid bool kept");
                 Assert.True(o.ProfilerFontSize == d.ProfilerFontSize, "NaN profiler size fallback");
                 Assert.True(o.ProfilerZeroMilliseconds == d.ProfilerZeroMilliseconds, "NaN fallback");

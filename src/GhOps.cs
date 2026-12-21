@@ -443,6 +443,8 @@ namespace Blendify
         {
             shift = 0f;
             var moved = new List<IGH_DocumentObject>();
+            if (!BlendifySettings.Current.InsertOffsetEnabled)
+                return moved;
             var inserted = insertion.Inserted;
             var insertedAttributes = inserted?.Attributes;
             var sourceAttributes = insertion.WireSource?.Attributes;

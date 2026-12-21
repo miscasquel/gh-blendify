@@ -28,8 +28,9 @@ socket/search ranking weights. Changes apply immediately and are stored in Grass
 settings folder (`Blendify.preferences`). The defaults are the gestures and values described
 below.
 
-- **Behaviour**: auto-insert, unconnected wire-drop search, auto-connect of the component
-  created by that search, and compact profiler labels can each be switched off.
+- **Behaviour**: auto-insert, canvas push on short-wire insertion, unconnected wire-drop
+  search, auto-connect of the component created by that search, and compact profiler
+  labels can each be switched off.
 - **Keymap**: rebind pan, relay and cut to any combination of keyboard keys, one mouse
   button and modifiers. Clicking *Change* records the inputs held together live and saves
   the binding when all inputs are released (`Esc` cancels). Keyboard-only chords run while

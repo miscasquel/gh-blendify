@@ -17,6 +17,7 @@ namespace Blendify
         public InputChord CutChord { get; init; } = new InputChord(GestureButton.Right, Modifiers.Control);
         public Modifiers SuppressInsertConnectModifiers { get; init; } = Modifiers.Alt;
         public bool AutoInsertEnabled { get; init; } = true;
+        public bool InsertOffsetEnabled { get; init; } = true;
         public bool OpenSearchOnWireDropEnabled { get; init; } = true;
         public bool AutoConnectCreatedComponent { get; init; } = true;
         public bool CompactProfilerEnabled { get; init; } = true;

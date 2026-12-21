@@ -296,6 +296,7 @@ namespace Blendify.Tests
             Assert.True(options.RelayChord == new InputChord(GestureButton.Right, Modifiers.Shift), "relay default");
             Assert.True(options.CutChord == new InputChord(GestureButton.Right, Modifiers.Control), "cut default");
             Assert.True(options.AutoInsertEnabled, "auto insert default");
+            Assert.True(options.InsertOffsetEnabled, "insert offset default");
             Assert.True(options.OpenSearchOnWireDropEnabled, "wire search default");
             Assert.True(options.AutoConnectCreatedComponent, "auto connect default");
             Assert.True(options.CompactProfilerEnabled, "compact profiler default");
