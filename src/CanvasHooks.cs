@@ -22,6 +22,20 @@ namespace Blendify
 
             // Install on the UI thread so the filter catches MMB before GH opens its radial menu.
             MmbInputFilter.Install();
+            SearchEngine.SetUiDispatcher(action =>
+            {
+                try
+                {
+                    if (canvas.IsDisposed || !canvas.IsHandleCreated)
+                        return false;
+                    canvas.BeginInvoke(action);
+                    return true;
+                }
+                catch (InvalidOperationException)
+                {
+                    return false;
+                }
+            });
             SearchEngine.EnsureStarted();
             if (States.TryGetValue(canvas, out _))
                 return;

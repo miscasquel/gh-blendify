@@ -282,8 +282,27 @@ namespace Blendify
                 if (_nativeSuppressed)
                 {
                     request.NativeHandlerSuppressed = true;
-                    request.Dialog = _dialog;
                     request.Clusters = CaptureClusters();
+                    try
+                    {
+                        request.ImpliedObject = Bridge.CreateImpliedObject(_dialog, query);
+                    }
+                    catch
+                    {
+                        request.ImpliedObject = null;
+                    }
+                    if (request.ImpliedObject != null)
+                    {
+                        try
+                        {
+                            request.ImpliedProxy = Instances.ComponentServer?.EmitObjectProxy(
+                                request.ImpliedObject.ComponentGuid);
+                        }
+                        catch
+                        {
+                            request.ImpliedProxy = null;
+                        }
+                    }
                 }
                 else
                 {
@@ -293,11 +312,25 @@ namespace Blendify
                     {
                         if (hit == null)
                             continue;
+                        var proxy = Bridge.GetProxy(hit);
+                        var cluster = Bridge.GetCluster(hit);
+                        SocketSignature signature = SocketSignature.Empty;
+                        if (cluster != null)
+                        {
+                            try
+                            {
+                                signature = SearchEngine.BuildSocketSignature(cluster);
+                            }
+                            catch
+                            {
+                            }
+                        }
                         nativeHits.Add(new NativeHit(
                             hit,
-                            Bridge.GetProxy(hit),
-                            Bridge.GetCluster(hit),
-                            Bridge.GetWeight(hit)));
+                            proxy,
+                            cluster,
+                            Bridge.GetWeight(hit),
+                            signature));
                     }
                     request.NativeHits = nativeHits.ToArray();
                 }
@@ -324,7 +357,18 @@ namespace Blendify
                 foreach (var obj in document.Objects)
                 {
                     if (obj is GH_Cluster cluster)
-                        clusters.Add(new ClusterCandidate(cluster, cluster.NickName ?? string.Empty));
+                    {
+                        SocketSignature signature = SocketSignature.Empty;
+                        try
+                        {
+                            signature = SearchEngine.BuildSocketSignature(cluster);
+                        }
+                        catch
+                        {
+                        }
+                        clusters.Add(new ClusterCandidate(
+                            cluster, cluster.NickName ?? string.Empty, signature));
+                    }
                 }
             }
             catch

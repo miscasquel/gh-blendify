@@ -6,7 +6,6 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.Threading;
 using Grasshopper;
-using Grasshopper.GUI.Canvas;
 using Grasshopper.Kernel;
 using Grasshopper.Kernel.Special;
 using Grasshopper.Kernel.Types;
@@ -25,9 +24,11 @@ namespace Blendify
         object Hit,
         IGH_ObjectProxy Proxy,
         GH_Cluster Cluster,
-        double Weight);
+        double Weight,
+        SocketSignature Signature);
 
-    internal readonly record struct ClusterCandidate(GH_Cluster Cluster, string NickName);
+    internal readonly record struct ClusterCandidate(
+        GH_Cluster Cluster, string NickName, SocketSignature Signature);
 
     internal sealed class SearchRequest
     {
@@ -38,16 +39,12 @@ namespace Blendify
         public SocketRankingWeights Weights;
         public int Limit;
         public string Query;
-        public bool NativeHandlerSuppressed = false;
-        public GH_PopupSearchDialog Dialog = null;
-        public ClusterCandidate[] Clusters = null;
+        public bool NativeHandlerSuppressed;
+        public ClusterCandidate[] Clusters;
+        public IGH_DocumentObject ImpliedObject;
+        public IGH_ObjectProxy ImpliedProxy;
         public bool Implied;
         public NativeHit[] NativeHits;
-
-        // Worker-thread memoization for progressive updates of the same request.
-        internal bool ImpliedInitialized;
-        internal IGH_DocumentObject ImpliedObject;
-        internal IGH_ObjectProxy ImpliedProxy;
     }
 
     internal sealed class SearchResult
@@ -76,9 +73,11 @@ namespace Blendify
         string Name);
 
     /// <summary>
-    /// Background search index. A single low-priority STA worker owns the catalog,
-    /// builds it in small batches, ranks requests and computes goo conversions; the
-    /// UI thread only submits commands and reads prepared suggestion arrays.
+    /// Background search index. A single low-priority worker owns the catalog state,
+    /// ranking, compatibility results and index file IO. Proxy construction is posted
+    /// to the UI thread in short slices so component constructors run on Grasshopper's
+    /// expected thread without blocking input; the UI reads prepared suggestions and
+    /// otherwise only submits requests and applies their small results.
     /// </summary>
     internal static class SearchEngine
     {
@@ -86,7 +85,7 @@ namespace Blendify
         private static readonly Func<Type, Type, bool> GooConverter = CanConvertGoo;
         private const double SuggestionWeight = 1.0;
         private const int BatchSize = 64;
-        private const int BatchBudgetMs = 25;
+        private const int UiBatchBudgetMs = 6;
         private const int PreparedLimit = 64;
 
         private static readonly object StartLock = new object();
@@ -94,6 +93,7 @@ namespace Blendify
         private static readonly Queue<Action> Commands = new Queue<Action>();
         private static readonly AutoResetEvent CommandSignal = new AutoResetEvent(false);
         private static Thread _worker;
+        private static Func<Action, bool> _uiDispatcher;
 
         // Worker-thread-only state.
         private static SearchCatalog _catalog;
@@ -257,16 +257,22 @@ namespace Blendify
                     Name = "Blendify search",
                     Priority = ThreadPriority.BelowNormal,
                 };
-                try
-                {
-                    thread.SetApartmentState(ApartmentState.STA);
-                }
-                catch
-                {
-                }
                 _worker = thread;
                 thread.Start();
             }
+        }
+
+        /// <summary>
+        /// Registers the UI-thread message pump used to construct proxies safely in
+        /// short slices. The dispatcher returns false if the UI cannot accept work.
+        /// Must be called on the UI thread.
+        /// </summary>
+        public static void SetUiDispatcher(Func<Action, bool> dispatcher)
+        {
+            if (dispatcher == null)
+                return;
+            Volatile.Write(ref _uiDispatcher, dispatcher);
+            CommandSignal.Set();
         }
 
         /// <summary>
@@ -390,16 +396,20 @@ namespace Blendify
                         continue;
                     if (!catalog.Complete)
                     {
-                        BuildBatch();
-                        ProcessCommands();
-                        if (catalog.Complete || DateTime.UtcNow >= _nextLiveUpdateUtc)
+                        if (BuildBatch())
                         {
-                            UpdateLiveRequests();
-                            _nextLiveUpdateUtc = DateTime.UtcNow.AddMilliseconds(200);
+                            ProcessCommands();
+                            if (catalog.Complete || DateTime.UtcNow >= _nextLiveUpdateUtc)
+                            {
+                                UpdateLiveRequests();
+                                _nextLiveUpdateUtc = DateTime.UtcNow.AddMilliseconds(200);
+                            }
+                            SaveSnapshotIfDirty();
                         }
-                        SaveSnapshotIfDirty();
-                        // Yield briefly between batches so background indexing never starves the UI.
-                        CommandSignal.WaitOne(1);
+                        else
+                        {
+                            CommandSignal.WaitOne(25);
+                        }
                         continue;
                     }
 
@@ -717,25 +727,82 @@ namespace Blendify
             };
         }
 
-        private static void BuildBatch()
+        private static bool BuildBatch()
         {
             var catalog = _catalog;
             if (catalog == null || catalog.Complete)
-                return;
+                return false;
 
             var ordered = catalog.OrderedProxies;
             int total = ordered?.Length ?? 0;
             if (catalog.BuiltCount >= total)
             {
                 CompleteCatalog(catalog);
-                return;
+                return true;
             }
 
+            var dispatcher = Volatile.Read(ref _uiDispatcher);
+            if (dispatcher == null)
+                return false;
+
+            var done = new ManualResetEventSlim(false);
+            try
+            {
+                bool posted = dispatcher(() =>
+                {
+                    try
+                    {
+                        BuildBatchOnUi(catalog);
+                    }
+                    catch
+                    {
+                    }
+                    finally
+                    {
+                        done.Set();
+                    }
+                });
+                if (!posted)
+                {
+                    done.Dispose();
+                    return false;
+                }
+            }
+            catch
+            {
+                done.Dispose();
+                return false;
+            }
+            if (!done.Wait(5000))
+            {
+                // The callback may still run against this discarded catalog; invalidate
+                // so the worker starts from a clean state.
+                InvalidateIndex();
+                return false;
+            }
+            done.Dispose();
+
+            if (catalog.BuiltCount >= total)
+                CompleteCatalog(catalog);
+            return true;
+        }
+
+        /// <summary>
+        /// Runs on the UI thread in short slices. Component construction stays on
+        /// Grasshopper's UI thread (as it does in stock Grasshopper); only a small
+        /// time slice runs per posted message so input and repaints interleave.
+        /// </summary>
+        private static void BuildBatchOnUi(SearchCatalog catalog)
+        {
+            if (catalog == null || catalog.Complete)
+                return;
+            var ordered = catalog.OrderedProxies;
+            int total = ordered?.Length ?? 0;
             var stopwatch = Stopwatch.StartNew();
             int processed = 0;
             while (catalog.BuiltCount < total && processed < BatchSize)
             {
-                if (processed > 0 && stopwatch.ElapsedMilliseconds >= BatchBudgetMs)
+                if (processed > 0 && stopwatch.ElapsedMilliseconds >= UiBatchBudgetMs)
                     break;
                 int index = catalog.BuiltCount;
                 var proxy = ordered[index];
@@ -762,9 +829,6 @@ namespace Blendify
                 catalog.BuiltCount = index + 1;
                 processed++;
             }
-
-            if (catalog.BuiltCount >= total)
-                CompleteCatalog(catalog);
         }
 
         private static void CompleteCatalog(SearchCatalog catalog)
@@ -838,7 +902,7 @@ namespace Blendify
             {
                 IGH_DocumentObject instance = proxy.CreateInstance();
                 if (instance != null)
-                    signature = BuildSignature(instance);
+                    signature = BuildSocketSignature(instance);
             }
             catch
             {
@@ -855,7 +919,7 @@ namespace Blendify
             };
         }
 
-        private static SocketSignature BuildSignature(IGH_DocumentObject obj)
+        internal static SocketSignature BuildSocketSignature(IGH_DocumentObject obj)
         {
             var inputs = new List<SocketPort>();
             var outputs = new List<SocketPort>();
@@ -905,14 +969,48 @@ namespace Blendify
             }
             if (_catalog != null && _catalog.ByGuid.TryGetValue(guid, out var entry))
                 return entry;
+            return CreateEntryOnUi(proxy);
+        }
+
+        private static CatalogEntry CreateEntryOnUi(IGH_ObjectProxy proxy)
+        {
+            var dispatcher = Volatile.Read(ref _uiDispatcher);
+            if (dispatcher == null)
+                return null;
+            CatalogEntry entry = null;
+            var done = new ManualResetEventSlim(false);
             try
             {
-                return CreateEntry(proxy, CoreByLibrary);
+                bool posted = dispatcher(() =>
+                {
+                    try
+                    {
+                        entry = CreateEntry(proxy, CoreByLibrary);
+                    }
+                    catch
+                    {
+                        entry = null;
+                    }
+                    finally
+                    {
+                        done.Set();
+                    }
+                });
+                if (!posted)
+                {
+                    done.Dispose();
+                    return null;
+                }
             }
             catch
             {
+                done.Dispose();
                 return null;
             }
+            if (!done.Wait(5000))
+                return null;
+            done.Dispose();
+            return entry;
         }
 
         private static void HandleSubmit(
@@ -1341,43 +1439,17 @@ namespace Blendify
             var context = new MatchQuery(
                 request.DraggedType, request.DraggedAliases, request.DraggedFromInput, request.Weights);
 
-            IGH_DocumentObject implied = null;
-            IGH_ObjectProxy impliedProxy = null;
-            if (!request.ImpliedInitialized)
-            {
-                request.ImpliedInitialized = true;
-                try
-                {
-                    request.ImpliedObject =
-                        PopupBridge.Current?.CreateImpliedObject(request.Dialog, text);
-                }
-                catch
-                {
-                    request.ImpliedObject = null;
-                }
-                if (request.ImpliedObject != null)
-                {
-                    try
-                    {
-                        request.ImpliedProxy =
-                            Instances.ComponentServer?.EmitObjectProxy(
-                                request.ImpliedObject.ComponentGuid);
-                    }
-                    catch
-                    {
-                        request.ImpliedProxy = null;
-                    }
-                }
-            }
-            implied = request.ImpliedObject;
-            impliedProxy = request.ImpliedProxy;
+            IGH_DocumentObject implied = request.ImpliedObject;
+            IGH_ObjectProxy impliedProxy = request.ImpliedProxy;
             if (implied != null)
             {
                 var ranked = new List<RankedHit>();
                 if (impliedProxy != null)
                 {
                     var candidate = RankHit(
-                        new NativeHit(null, impliedProxy, null, int.MaxValue), context);
+                        new NativeHit(
+                            null, impliedProxy, null, int.MaxValue, SocketSignature.Empty),
+                        context);
                     if (candidate.HasValue)
                         ranked.Add(candidate.Value);
                 }
@@ -1431,7 +1503,8 @@ namespace Blendify
                     if (proxy == null)
                         continue;
                     double weight = weights != null && i < weights.Length ? weights[i] : 0.0;
-                    nativeHits.Add(new NativeHit(null, proxy, null, weight));
+                    nativeHits.Add(new NativeHit(
+                        null, proxy, null, weight, SocketSignature.Empty));
                 }
             }
 
@@ -1460,7 +1533,8 @@ namespace Blendify
                             raw = 0;
                         }
                         clusterWeight += 10 * raw;
-                        nativeHits.Add(new NativeHit(null, null, candidate.Cluster, clusterWeight));
+                        nativeHits.Add(new NativeHit(
+                            null, null, candidate.Cluster, clusterWeight, candidate.Signature));
                     }
                 }
             }
@@ -1527,15 +1601,10 @@ namespace Blendify
             if (hit.Cluster == null)
                 return null;
 
-            SocketSignature signature;
-            try
-            {
-                signature = BuildSignature(hit.Cluster);
-            }
-            catch
-            {
-                signature = SocketSignature.Empty;
-            }
+            SocketSignature signature =
+                hit.Signature.Inputs == null || hit.Signature.Outputs == null
+                    ? SocketSignature.Empty
+                    : hit.Signature;
             var match = MatchSignature(signature, query);
             if (match.Compatibility < 2)
                 return null;

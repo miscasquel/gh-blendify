@@ -101,12 +101,14 @@ with Rhino, so there is nothing else to install.
   user objects count as non-core. The type, alias and core-library multipliers are
   configurable in the Blendify settings and are also used when picking sockets for
   insertion and auto-connect.
-- Socket compatibility indexing and search ranking run on a background worker started at
-  Grasshopper launch. Component socket signatures and goo-conversion results are saved in
-  `Blendify.search-index.bin` in Grasshopper's settings folder and reused across sessions
-  while Rhino, Grasshopper, installed libraries and custom nodes are unchanged; any such
-  change rebuilds the index in the background. Dragging a wire prefetches compatible
-  suggestions so releasing it opens the popup already populated.
+- Search indexing and ranking run on a background worker started at Grasshopper launch.
+  Component socket discovery runs on the UI thread in short posted slices so component
+  constructors use Grasshopper's normal thread without blocking input. Signatures and
+  goo-conversion results are saved in `Blendify.search-index.bin` in Grasshopper's
+  settings folder and reused across sessions while Rhino, Grasshopper, installed
+  libraries and custom nodes are unchanged; any such change rebuilds the index in the
+  background. Dragging a wire prefetches compatible suggestions so releasing it opens
+  the popup already populated.
 - The link-search popup opens whenever a wire drag ends without Grasshopper making a
   connection, even when the release is over a group or another wire. Releasing outside the
   canvas or cancelling with `Esc` does not open it.
