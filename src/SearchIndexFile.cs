@@ -164,6 +164,8 @@ namespace Blendify
                     };
                 }
 
+                if (reader.BaseStream.Position != reader.BaseStream.Length)
+                    throw new InvalidDataException("Trailing data after search index.");
                 return new SearchIndexSnapshot
                 {
                     InstallIdentity = installIdentity,

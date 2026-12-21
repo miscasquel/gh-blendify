@@ -69,6 +69,7 @@ namespace Blendify
                         snapshot = null;
                         return false;
                     }
+                    DeleteLegacyBestEffort();
                     return true;
                 }
             }
@@ -209,7 +210,8 @@ namespace Blendify
 
                 Type type = null;
                 int separator = key.LastIndexOf('|');
-                if (separator > 0 && separator < key.Length - 1)
+                bool simpleKey = separator > 0 && separator < key.Length - 1;
+                if (simpleKey)
                 {
                     string typeName = key.Substring(0, separator);
                     string assemblyName = key.Substring(separator + 1);
@@ -224,7 +226,7 @@ namespace Blendify
                         }
                     }
                 }
-                if (type == null)
+                else
                 {
                     try
                     {
@@ -403,7 +405,7 @@ namespace Blendify
                     catch
                     {
                     }
-                    bool hasType = true;
+                    bool hasType = false;
                     try
                     {
                         Type type = proxy.Type;
@@ -412,6 +414,7 @@ namespace Blendify
                     }
                     catch
                     {
+                        hasType = false;
                     }
                     try
                     {
@@ -452,6 +455,7 @@ namespace Blendify
                 MixGuid(ref hash, proxy.Guid);
                 MixGuid(ref hash, proxy.LibraryGuid);
                 MixString(ref hash, proxy.TypeName);
+                MixString(ref hash, proxy.Location);
             }
         }
 

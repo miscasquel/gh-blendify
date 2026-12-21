@@ -17,6 +17,7 @@ namespace Blendify.Tests
             tests.Add(("search index file round-trip", RoundTrip));
             tests.Add(("search index file rejects truncated and random data", TruncatedAndRandom));
             tests.Add(("search index file rejects wrong header", WrongHeader));
+            tests.Add(("search index file rejects trailing data", TrailingData));
             tests.Add(("search index file rejects out-of-range bounds", InvalidBounds));
         }
 
@@ -228,6 +229,20 @@ namespace Blendify.Tests
             AssertRejected(
                 Raw(Magic, SearchIndexFile.SchemaVersion + 1, WriteEmptyCounts),
                 "wrong schema version");
+        }
+
+        private static void TrailingData()
+        {
+            byte[] valid;
+            using (var stream = new MemoryStream())
+            {
+                SearchIndexFile.Write(stream, CreateSnapshot());
+                valid = stream.ToArray();
+            }
+            byte[] extra = new byte[valid.Length + 1];
+            Buffer.BlockCopy(valid, 0, extra, 0, valid.Length);
+            extra[valid.Length] = 0x7F;
+            AssertRejected(extra, "trailing byte");
         }
 
         private static void InvalidBounds()
