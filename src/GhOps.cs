@@ -244,7 +244,7 @@ namespace Blendify
         /// </summary>
         public static bool ConnectToNewObject(GH_Document document, IGH_DocumentObject obj, IGH_Param dragged, bool draggedFromInput)
         {
-            var candidate = FindCompatibleParam(obj, dragged, wantOutput: draggedFromInput);
+            var candidate = FindBestConnectionParam(obj, dragged, wantOutput: draggedFromInput);
             if (candidate == null)
                 return false;
 
@@ -462,7 +462,8 @@ namespace Blendify
             return false;
         }
 
-        private static IGH_Param FindCompatibleParam(IGH_DocumentObject obj, IGH_Param other, bool wantOutput)
+        private static IGH_Param FindBestConnectionParam(
+            IGH_DocumentObject obj, IGH_Param other, bool wantOutput)
         {
             IEnumerable<IGH_Param> candidates;
             if (obj is IGH_Param param)
@@ -480,8 +481,6 @@ namespace Blendify
                 int score = wantOutput
                     ? CompatibilityScore(candidate, other)
                     : CompatibilityScore(other, candidate);
-                if (score < 2)
-                    continue; // Grasshopper's any-connection fallback is not a real match.
                 if (!wantOutput && candidate.Sources != null && candidate.Sources.Count > 0)
                     score -= 1; // Prefer sockets that are still free.
                 bool aliasMatch = SocketMatching.AliasMatch(

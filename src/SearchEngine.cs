@@ -1049,7 +1049,7 @@ namespace Blendify
                 var entry = catalog.Entries[i];
                 if (entry == null || entry.Exposure == GH_Exposure.hidden)
                     continue;
-                var candidate = MakeProxyRank(entry, null, SuggestionWeight, context);
+                var candidate = MakeProxyRank(entry, null, SuggestionWeight, context, true);
                 if (candidate.HasValue)
                     ranked.Add(candidate.Value);
             }
@@ -1263,8 +1263,6 @@ namespace Blendify
                     ? SocketSignature.Empty
                     : hit.Signature;
             var match = MatchSignature(signature, query);
-            if (match.Compatibility < 2)
-                return null;
             object hitObject = hit.Hit;
             if (hitObject == null)
             {
@@ -1299,10 +1297,11 @@ namespace Blendify
         }
 
         private static RankedHit? MakeProxyRank(
-            CatalogEntry entry, object hit, double weight, in MatchQuery query)
+            CatalogEntry entry, object hit, double weight, in MatchQuery query,
+            bool compatibleOnly = false)
         {
             var match = MatchSignature(entry.Signature, query);
-            if (match.Compatibility < 2)
+            if (compatibleOnly && match.Compatibility < 2)
                 return null;
             return new RankedHit(
                 hit,

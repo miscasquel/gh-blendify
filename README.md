@@ -84,23 +84,24 @@ with Rhino, so there is nothing else to install.
 
 - `MMB click` no longer opens Grasshopper's radial menu (all MMB input belongs to pan).
 - `Ctrl + RMB` no longer zooms; use the mouse wheel (or plain `RMB drag` to pan).
-- The link-search popup is Grasshopper's own search dialog, but Blendify filters its hit
-  list to candidates with a compatible socket on the side the wire needs: outputs when
-  dragging from an input, inputs when dragging from an output. The popup opens with a
-  suggested list of those compatible objects before anything is typed (ordered by the
-  same socket/core priority, then alphabetically); typing narrows the list as usual.
-  Types must match exactly, be assignable in the wire's direction, or be castable by
-  Grasshopper between goo types (for example a Colour Swatch feeding a material input);
-  generic sockets and unknown types also match. Exact types outrank compatible ones,
-  socket aliases (matching parameter name or
-  nickname, case-insensitive) add a 1.5× boost without outranking an exact type, and core
-  Grasshopper libraries add another 1.5× by default. Auto-connect picks the
-  highest-weighted compatible socket and wires it automatically. Hits are ordered with
-  Grasshopper's match
-  weight boosted by the same socket-type, alias and core-library weights; clusters and
-  user objects count as non-core. The type, alias and core-library multipliers are
-  configurable in the Blendify settings and are also used when picking sockets for
-  insertion and auto-connect.
+- The link-search popup is Grasshopper's own search dialog, with Blendify ranking and
+  filtering its hit list. Before anything is typed, the popup suggests components with a
+  compatible socket on the side the wire needs: outputs when dragging from an input,
+  inputs when dragging from an output. Typing searches all components, including ones
+  whose sockets are not compatible, and implied syntax such as `"` for a panel, `/2` for
+  a division or a bare number for a number slider is always shown. Types that match
+  exactly, can be assigned in the wire's direction, or can be cast between goo types (for
+  example a Colour Swatch feeding a material input) outrank incompatible fallback
+  matches; generic sockets and unknown types also match. Exact types outrank compatible
+  ones, socket aliases (matching parameter name or nickname, case-insensitive) add a
+  1.5× boost without outranking an exact type, and core Grasshopper libraries add another
+  1.5× by default. Incompatible matches stay available at the fallback weight (0.5×).
+  Auto-connect picks the highest-weighted socket and wires it automatically, including
+  the fallback socket when no compatible socket exists. Hits are ordered with
+  Grasshopper's match weight boosted by the same socket-type, alias and core-library
+  weights; clusters and user objects count as non-core. The type, alias and core-library
+  multipliers are configurable in the Blendify settings and are also used when picking
+  sockets for insertion and auto-connect.
 - The search index is built or refreshed synchronously during Grasshopper startup. The
   first launch after installing or updating Blendify, or after changes to Rhino,
   Grasshopper, installed libraries or custom nodes, may freeze Grasshopper while the
