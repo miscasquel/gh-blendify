@@ -101,6 +101,12 @@ with Rhino, so there is nothing else to install.
   user objects count as non-core. The type, alias and core-library multipliers are
   configurable in the Blendify settings and are also used when picking sockets for
   insertion and auto-connect.
+- Socket compatibility indexing and search ranking run on a background worker started at
+  Grasshopper launch. Component socket signatures and goo-conversion results are saved in
+  `Blendify.search-index.bin` in Grasshopper's settings folder and reused across sessions
+  while Rhino, Grasshopper, installed libraries and custom nodes are unchanged; any such
+  change rebuilds the index in the background. Dragging a wire prefetches compatible
+  suggestions so releasing it opens the popup already populated.
 - The link-search popup opens whenever a wire drag ends without Grasshopper making a
   connection, even when the release is over a group or another wire. Releasing outside the
   canvas or cancelling with `Esc` does not open it.
@@ -164,10 +170,12 @@ dotnet run --project tests/Blendify.Tests -c Release
 src/
   BlendifyPriority.cs          assembly bootstrap (GH_AssemblyPriority)
   CanvasHooks.cs               attaches a CanvasState to every GH_Canvas
-  CanvasState.cs               gesture routing + search popups
-  LinkSearchFilter.cs          filters link-search hits by socket compatibility
-  SearchEngine.cs              background search index, ranking and cache lifecycle
-  SearchCacheStore.cs          versioned binary cache for the search catalog
+  CanvasState.cs               gesture routing + wire-drag suggestion prefetch
+  PopupBridge.cs               guarded reflection bridge to GH_PopupSearchDialog internals
+  LinkSearchFilter.cs          applies prepared/background search results to the popup
+  SearchEngine.cs              background index worker, ranking and prepared suggestions
+  SearchIndexFile.cs           persisted search-index binary format and validation
+  SearchIndexStore.cs          search-index file, install identity and type keys
   GhOps.cs                     wire queries, insertion, connect/cut with undo
   WireGeometry.cs              pure wire curve, bounds and stroke hit geometry
   SocketMatching.cs            directed socket compatibility and search-result priority
