@@ -16,8 +16,10 @@
     <Compile Include="OptionsTests.cs" />
     <Compile Include="SettingsStoreTests.cs" />
     <Compile Include="CaptureSessionTests.cs" />
+    <Compile Include="SearchIndexTests.cs" />
     <Compile Include="../../src/WireGeometry.cs" Link="WireGeometry.cs" />
     <Compile Include="../../src/SocketMatching.cs" Link="SocketMatching.cs" />
+    <Compile Include="../../src/SearchIndexFile.cs" Link="SearchIndexFile.cs" />
     <Compile Include="../../src/Settings/BlendifyOptions.cs" Link="BlendifyOptions.cs" />
     <Compile Include="../../src/Settings/InputChord.cs" Link="InputChord.cs" />
     <Compile Include="../../src/Settings/CaptureSession.cs" Link="CaptureSession.cs" />
