@@ -18,8 +18,8 @@ namespace Blendify
     /// on the side of the wire: outputs when the wire was pulled from an input, inputs when
     /// it was pulled from an output. An empty query shows suggestions for all compatible
     /// objects. Hits are ranked with boosts for exact socket types and core Grasshopper
-    /// libraries. The popup's hit list is private, so it is reached through a guard that
-    /// disables filtering if Grasshopper's internals change.
+    /// libraries. Search work runs on the background worker; this filter only handles
+    /// text sentinel handling, request submission and applying results on the UI thread.
     /// </summary>
     internal sealed class LinkSearchFilter
     {
@@ -34,21 +34,27 @@ namespace Blendify
         private readonly Type _draggedType;
         private readonly string[] _draggedAliases;
         private readonly bool _draggedFromInput;
+        private readonly bool _nativeSuppressed;
         private bool _updatingText;
+        private bool _disabled;
         private SearchTicket _pending;
+        private ClusterCandidate[] _clusters;
+        private int _clusterObjectCount = -1;
 
         private LinkSearchFilter(
             GH_PopupSearchDialog dialog,
             TextBox searchBox,
             Type draggedType,
             string[] draggedAliases,
-            bool draggedFromInput)
+            bool draggedFromInput,
+            bool nativeSuppressed)
         {
             _dialog = dialog;
             _searchBox = searchBox;
             _draggedType = draggedType;
             _draggedAliases = draggedAliases;
             _draggedFromInput = draggedFromInput;
+            _nativeSuppressed = nativeSuppressed;
         }
 
         public static void Attach(GH_PopupSearchDialog dialog, IGH_Param dragged, bool draggedFromInput)
@@ -67,12 +73,36 @@ namespace Blendify
             if (searchBox == null)
                 return;
 
+            Type draggedType;
+            string[] draggedAliases;
+            try
+            {
+                draggedType = dragged.Type;
+                draggedAliases = GhOps.SocketAliases(dragged);
+            }
+            catch
+            {
+                return;
+            }
+
+            bool suppressed;
+            try
+            {
+                // Remove Grasshopper's synchronous text-changed handler before adding ours.
+                suppressed = Bridge.SuppressNativeTextChanged(dialog, searchBox);
+            }
+            catch
+            {
+                suppressed = false;
+            }
+
             var filter = new LinkSearchFilter(
                 dialog,
                 searchBox,
-                dragged.Type,
-                GhOps.SocketAliases(dragged),
-                draggedFromInput);
+                draggedType,
+                draggedAliases,
+                draggedFromInput,
+                suppressed);
             searchBox.TextChanged += filter.OnTextChanged;
             dialog.Load += filter.OnDialogLoad;
             dialog.FormClosed += (s, e) =>
@@ -89,6 +119,8 @@ namespace Blendify
             {
                 if (!HasQueryText(_searchBox.Text))
                     SetSearchText(EmptyQuerySentinel, 1);
+                if (_nativeSuppressed)
+                    Bridge.SetImplied(_dialog, null);
                 ApplyFilter();
             }
             catch
@@ -143,6 +175,9 @@ namespace Blendify
         private static bool HasQueryText(string text)
             => !string.IsNullOrWhiteSpace(text);
 
+        private static string StripSentinel(string text)
+            => text.Replace(EmptyQuerySentinel, string.Empty);
+
         private void SetSearchText(string text, int caret)
         {
             _updatingText = true;
@@ -167,6 +202,9 @@ namespace Blendify
 
         private void Disable()
         {
+            if (_disabled)
+                return;
+            _disabled = true;
             CancelPending();
             _searchBox.TextChanged -= OnTextChanged;
             _dialog.Load -= OnDialogLoad;
@@ -189,6 +227,8 @@ namespace Blendify
             catch
             {
             }
+            if (_nativeSuppressed)
+                Bridge.RestoreNativeTextChanged(_dialog, _searchBox);
         }
 
         private void ApplyFilter()
@@ -198,8 +238,27 @@ namespace Blendify
             if (hitList == null)
                 return;
 
-            string query = (_searchBox.Text ?? string.Empty)
-                .Replace(EmptyQuerySentinel, string.Empty);
+            string query = StripSentinel(_searchBox.Text ?? string.Empty);
+            var weights = BlendifySettings.Current.Ranking;
+            int limit = ResultLimit;
+            if (!HasQueryText(query)
+                && SearchEngine.TryGetPreparedSuggestions(
+                    _draggedType,
+                    _draggedAliases,
+                    _draggedFromInput,
+                    weights,
+                    limit,
+                    out var prepared)
+                && prepared != null)
+            {
+                if (_nativeSuppressed)
+                    Bridge.SetImplied(_dialog, null);
+                int count = ApplyHits(hitList, prepared);
+                if (count == 0)
+                    _dialog.SetMessage("No compatible results…");
+                return;
+            }
+
             var ticket = new SearchTicket();
             _pending = ticket;
             var request = new SearchRequest
@@ -207,8 +266,8 @@ namespace Blendify
                 DraggedType = _draggedType,
                 DraggedAliases = _draggedAliases,
                 DraggedFromInput = _draggedFromInput,
-                Weights = BlendifySettings.Current.Ranking,
-                Limit = ResultLimit,
+                Weights = weights,
+                Limit = limit,
             };
 
             if (!HasQueryText(query))
@@ -220,19 +279,28 @@ namespace Blendify
             else
             {
                 request.Query = query;
-                request.Implied = Bridge.IsImplied(_dialog);
-                var nativeHits = new List<NativeHit>();
-                foreach (var hit in hitList)
+                if (_nativeSuppressed)
                 {
-                    if (hit == null)
-                        continue;
-                    nativeHits.Add(new NativeHit(
-                        hit,
-                        Bridge.GetProxy(hit),
-                        Bridge.GetCluster(hit),
-                        Bridge.GetWeight(hit)));
+                    request.NativeHandlerSuppressed = true;
+                    request.Dialog = _dialog;
+                    request.Clusters = CaptureClusters();
                 }
-                request.NativeHits = nativeHits.ToArray();
+                else
+                {
+                    request.Implied = Bridge.IsImplied(_dialog);
+                    var nativeHits = new List<NativeHit>();
+                    foreach (var hit in hitList)
+                    {
+                        if (hit == null)
+                            continue;
+                        nativeHits.Add(new NativeHit(
+                            hit,
+                            Bridge.GetProxy(hit),
+                            Bridge.GetCluster(hit),
+                            Bridge.GetWeight(hit)));
+                    }
+                    request.NativeHits = nativeHits.ToArray();
+                }
                 hitList.Clear();
                 _dialog.SetMessage("Searching…");
             }
@@ -240,22 +308,65 @@ namespace Blendify
             SearchEngine.Submit(request, ticket, result => PostToUi(() => ApplyResult(ticket, result)));
         }
 
-        private void ApplyResult(SearchTicket ticket, RankedHit[] ranked)
+        private ClusterCandidate[] CaptureClusters()
+        {
+            var document = _dialog.Canvas?.Document;
+            if (document == null)
+                return _clusters ?? Array.Empty<ClusterCandidate>();
+
+            int objectCount = document.ObjectCount;
+            if (_clusters != null && _clusterObjectCount == objectCount)
+                return _clusters;
+
+            var clusters = new List<ClusterCandidate>();
+            try
+            {
+                foreach (var obj in document.Objects)
+                {
+                    if (obj is GH_Cluster cluster)
+                        clusters.Add(new ClusterCandidate(cluster, cluster.NickName ?? string.Empty));
+                }
+            }
+            catch
+            {
+                return _clusters ?? Array.Empty<ClusterCandidate>();
+            }
+            _clusters = clusters.ToArray();
+            _clusterObjectCount = objectCount;
+            return _clusters;
+        }
+
+        private void ApplyResult(SearchTicket ticket, SearchResult result)
         {
             try
             {
                 if (!ReferenceEquals(_pending, ticket) || ticket.IsCancelled || _dialog.IsDisposed)
                     return;
-                _pending = null;
-                if (ranked == null)
+
+                if (result == null)
                 {
+                    _pending = null;
                     Disable();
                     return;
                 }
 
+                if (_nativeSuppressed)
+                    Bridge.SetImplied(_dialog, result.Implied);
+
                 var hitList = Bridge.GetHitList(_dialog);
-                if (hitList != null)
-                    PopulateHits(hitList, ranked);
+                if (hitList == null)
+                {
+                    _pending = null;
+                    Disable();
+                    return;
+                }
+
+                int count = ApplyHits(hitList, result.Hits);
+                if (count == 0 && result.IsComplete)
+                    _dialog.SetMessage("No compatible results…");
+
+                if (result.IsComplete)
+                    _pending = null;
             }
             catch
             {
@@ -274,26 +385,27 @@ namespace Blendify
             }
         }
 
-        private void PopulateHits(IList hitList, RankedHit[] ranked)
+        private int ApplyHits(IList hitList, RankedHit[] ranked)
         {
             hitList.Clear();
-            foreach (var candidate in ranked)
+            if (ranked != null)
             {
-                object hit = candidate.Hit;
-                if (hit == null && candidate.Proxy != null)
-                    hit = Bridge.CreateProxyHit(candidate.MatchWeight, candidate.Proxy);
-                if (hit != null)
-                    hitList.Add(hit);
+                foreach (var candidate in ranked)
+                {
+                    object hit = candidate.Hit;
+                    if (hit == null && candidate.Proxy != null)
+                        hit = Bridge.CreateProxyHit(candidate.MatchWeight, candidate.Proxy);
+                    if (hit != null)
+                        hitList.Add(hit);
+                }
             }
 
             if (hitList.Count == 0)
-            {
-                _dialog.SetMessage("No compatible results…");
-                return;
-            }
+                return 0;
 
             LayoutHits(hitList);
             _dialog.ClearMessage();
+            return hitList.Count;
         }
 
         private static int ResultLimit

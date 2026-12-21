@@ -5,7 +5,7 @@ using System;
 using System.Collections;
 using System.Drawing;
 using System.Reflection;
-using Grasshopper;
+using System.Windows.Forms;
 using Grasshopper.GUI.Canvas;
 using Grasshopper.Kernel;
 using Grasshopper.Kernel.Special;
@@ -27,9 +27,12 @@ namespace Blendify
         private readonly PropertyInfo _weight;
         private readonly PropertyInfo _region;
         private readonly ConstructorInfo _proxyHit;
+        private readonly ConstructorInfo _clusterHit;
         private readonly FieldInfo _itemHeight;
         private readonly FieldInfo _implied;
         private readonly PropertyInfo _selectedIndex;
+        private readonly MethodInfo _nativeTextChanged;
+        private readonly MethodInfo _createImpliedObject;
 
         private PopupBridge(
             PropertyInfo hitList,
@@ -38,9 +41,12 @@ namespace Blendify
             PropertyInfo weight,
             PropertyInfo region,
             ConstructorInfo proxyHit,
+            ConstructorInfo clusterHit,
             FieldInfo itemHeight,
             FieldInfo implied,
-            PropertyInfo selectedIndex)
+            PropertyInfo selectedIndex,
+            MethodInfo nativeTextChanged,
+            MethodInfo createImpliedObject)
         {
             _hitList = hitList;
             _proxy = proxy;
@@ -48,9 +54,12 @@ namespace Blendify
             _weight = weight;
             _region = region;
             _proxyHit = proxyHit;
+            _clusterHit = clusterHit;
             _itemHeight = itemHeight;
             _implied = implied;
             _selectedIndex = selectedIndex;
+            _nativeTextChanged = nativeTextChanged;
+            _createImpliedObject = createImpliedObject;
         }
 
         public static PopupBridge TryCreate()
@@ -73,25 +82,28 @@ namespace Blendify
                 if (proxy == null || cluster == null || weight == null || region == null || !region.CanWrite)
                     return null;
 
-                ConstructorInfo proxyHit = null;
-                foreach (var candidate in hitType.GetConstructors(flags))
-                {
-                    var parameters = candidate.GetParameters();
-                    if (parameters.Length == 2
-                        && parameters[0].ParameterType == typeof(double)
-                        && parameters[1].ParameterType == typeof(IGH_ObjectProxy))
-                    {
-                        proxyHit = candidate;
-                        break;
-                    }
-                }
+                var proxyHit = FindHitConstructor(hitType, typeof(IGH_ObjectProxy), flags);
                 if (proxyHit == null)
                     return null;
+                var clusterHit = FindHitConstructor(hitType, typeof(GH_Cluster), flags);
 
                 var itemHeight = dialogType.GetField(
                     "ItemHeight", BindingFlags.Static | BindingFlags.NonPublic);
                 if (itemHeight == null || itemHeight.FieldType != typeof(int))
                     return null;
+
+                var nativeTextChanged = dialogType.GetMethod(
+                    "txtSearch_TextChanged",
+                    flags,
+                    null,
+                    new[] { typeof(object), typeof(EventArgs) },
+                    null);
+                var createImpliedObject = dialogType.GetMethod(
+                    "CreateImpliedObject",
+                    flags,
+                    null,
+                    new[] { typeof(string) },
+                    null);
 
                 return new PopupBridge(
                     hitList,
@@ -100,14 +112,31 @@ namespace Blendify
                     weight,
                     region,
                     proxyHit,
+                    clusterHit,
                     itemHeight,
                     dialogType.GetField("m_implied", flags),
-                    dialogType.GetProperty("SelectedIndex", flags));
+                    dialogType.GetProperty("SelectedIndex", flags),
+                    nativeTextChanged,
+                    createImpliedObject);
             }
             catch
             {
                 return null;
             }
+        }
+
+        private static ConstructorInfo FindHitConstructor(
+            Type hitType, Type secondParameterType, BindingFlags flags)
+        {
+            foreach (var candidate in hitType.GetConstructors(flags))
+            {
+                var parameters = candidate.GetParameters();
+                if (parameters.Length == 2
+                    && parameters[0].ParameterType == typeof(double)
+                    && parameters[1].ParameterType == secondParameterType)
+                    return candidate;
+            }
+            return null;
         }
 
         public IList GetHitList(GH_PopupSearchDialog dialog)
@@ -125,13 +154,122 @@ namespace Blendify
         public void SetRegion(object hit, Rectangle region)
             => _region.SetValue(hit, region, null);
 
+        /// <summary>Creates a Grasshopper popup hit for an object proxy.</summary>
         public object CreateProxyHit(double weight, IGH_ObjectProxy proxy)
             => _proxyHit.Invoke(new object[] { weight, proxy });
+
+        /// <summary>Creates a Grasshopper popup hit for a cluster, or null if unavailable.</summary>
+        public object CreateClusterHit(double weight, GH_Cluster cluster)
+        {
+            if (_clusterHit == null || cluster == null)
+                return null;
+            try
+            {
+                return _clusterHit.Invoke(new object[] { weight, cluster });
+            }
+            catch
+            {
+                return null;
+            }
+        }
 
         public int ItemHeight => (int)_itemHeight.GetValue(null);
 
         public bool IsImplied(GH_PopupSearchDialog dialog)
             => _implied != null && _implied.GetValue(dialog) != null;
+
+        /// <summary>Stores or clears the dialog's implied-object field.</summary>
+        public void SetImplied(GH_PopupSearchDialog dialog, IGH_DocumentObject implied)
+        {
+            if (dialog == null || _implied == null)
+                return;
+            try
+            {
+                _implied.SetValue(dialog, implied);
+            }
+            catch
+            {
+            }
+        }
+
+        private EventHandler NativeTextChangedHandler(GH_PopupSearchDialog dialog)
+        {
+            if (dialog == null || _nativeTextChanged == null)
+                return null;
+            try
+            {
+                return (EventHandler)Delegate.CreateDelegate(
+                    typeof(EventHandler), dialog, _nativeTextChanged);
+            }
+            catch
+            {
+                return null;
+            }
+        }
+
+        /// <summary>
+        /// Detaches Grasshopper's synchronous text-changed handler. Returns false when
+        /// the bridge lacks the native handler or implied-object helper.
+        /// </summary>
+        public bool SuppressNativeTextChanged(GH_PopupSearchDialog dialog, TextBox searchBox)
+        {
+            if (searchBox == null
+                || _createImpliedObject == null
+                || _implied == null
+                || _implied.IsInitOnly
+                || _implied.IsLiteral
+                || _clusterHit == null)
+                return false;
+            var handler = NativeTextChangedHandler(dialog);
+            if (handler == null)
+                return false;
+            try
+            {
+                searchBox.TextChanged -= handler;
+                return true;
+            }
+            catch
+            {
+                return false;
+            }
+        }
+
+        /// <summary>Restores the native text-changed handler when Blendify falls back to stock search.</summary>
+        public bool RestoreNativeTextChanged(GH_PopupSearchDialog dialog, TextBox searchBox)
+        {
+            if (searchBox == null)
+                return false;
+            var handler = NativeTextChangedHandler(dialog);
+            if (handler == null)
+                return false;
+            try
+            {
+                searchBox.TextChanged += handler;
+                return true;
+            }
+            catch
+            {
+                return false;
+            }
+        }
+
+        /// <summary>
+        /// Invokes Grasshopper's implied-object parser without any UI access; returns
+        /// null when unavailable or parsing fails.
+        /// </summary>
+        public IGH_DocumentObject CreateImpliedObject(GH_PopupSearchDialog dialog, string text)
+        {
+            if (dialog == null || _createImpliedObject == null)
+                return null;
+            try
+            {
+                return _createImpliedObject.Invoke(dialog, new object[] { text }) as IGH_DocumentObject;
+            }
+            catch
+            {
+                return null;
+            }
+        }
 
         public void SelectFirst(GH_PopupSearchDialog dialog)
         {

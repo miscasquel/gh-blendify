@@ -38,6 +38,7 @@ namespace Blendify
         // what its GH_WireInteraction reports while the wire is on the cursor.
         private bool _wireDragArmed;
         private bool _wireDragHasTarget;
+        private bool _wirePrefetched;
         private IGH_Param _wireDragSource;
         private bool _wireDragFromInput;
 
@@ -149,6 +150,11 @@ namespace Blendify
                 }
 
                 _wireDragArmed = true;
+                if (!_wirePrefetched && BlendifySettings.Current.OpenSearchOnWireDropEnabled)
+                {
+                    _wirePrefetched = true;
+                    SearchEngine.PrefetchSuggestions(_wireDragSource, _wireDragFromInput);
+                }
 
                 // GH_WireInteraction updates its target on every mouse move and does not
                 // re-test it on mouse-up, so the last move is the state it will act on.
@@ -457,6 +463,7 @@ namespace Blendify
         {
             _wireDragArmed = false;
             _wireDragHasTarget = false;
+            _wirePrefetched = false;
             _wireDragSource = null;
             _wireDragFromInput = false;
         }
