@@ -3,7 +3,6 @@
 
 using System;
 using System.Collections.Generic;
-using System.Diagnostics;
 using System.Threading;
 using Grasshopper;
 using Grasshopper.Kernel;
@@ -50,7 +49,6 @@ namespace Blendify
     internal sealed class SearchResult
     {
         public RankedHit[] Hits;
-        public bool IsComplete;
         public IGH_DocumentObject Implied;
     }
 
@@ -73,19 +71,16 @@ namespace Blendify
         string Name);
 
     /// <summary>
-    /// Background search index. A single low-priority worker owns the catalog state,
-    /// ranking, compatibility results and index file IO. Proxy construction is posted
-    /// to the UI thread in short slices so component constructors run on Grasshopper's
-    /// expected thread without blocking input; the UI reads prepared suggestions and
-    /// otherwise only submits requests and applies their small results.
+    /// Search engine. The catalog is loaded or built synchronously on the UI thread
+    /// during Grasshopper startup and is immutable afterwards. A single low-priority
+    /// worker runs ranking and wire-drag prefetching off the UI thread and persists
+    /// compatibility results to the index file.
     /// </summary>
     internal static class SearchEngine
     {
         private static readonly Type GenericType = typeof(IGH_Goo);
         private static readonly Func<Type, Type, bool> GooConverter = CanConvertGoo;
         private const double SuggestionWeight = 1.0;
-        private const int BatchSize = 64;
-        private const int UiBatchBudgetMs = 6;
         private const int PreparedLimit = 64;
 
         private static readonly object StartLock = new object();
@@ -93,22 +88,15 @@ namespace Blendify
         private static readonly Queue<Action> Commands = new Queue<Action>();
         private static readonly AutoResetEvent CommandSignal = new AutoResetEvent(false);
         private static Thread _worker;
-        private static Func<Action, bool> _uiDispatcher;
 
-        // Worker-thread-only state.
+        // Catalog and worker-thread-only state.
         private static SearchCatalog _catalog;
         private static readonly Dictionary<(Type, Type), bool> Conversions =
             new Dictionary<(Type, Type), bool>();
-        private static readonly Dictionary<Guid, bool> CoreByLibrary = new Dictionary<Guid, bool>();
-        private static readonly List<LiveRequest> LiveRequests = new List<LiveRequest>();
         private static bool _snapshotDirty;
 
         // Cross-thread state: worker writes, UI reads without locks.
-        private static int _generation;
         private static PreparedMap _prepared;
-        private static int _indexReady;
-        private static long _nextSaveAttemptTicks;
-        private static DateTime _nextLiveUpdateUtc;
 
         private sealed class CatalogEntry
         {
@@ -123,25 +111,8 @@ namespace Blendify
         private sealed class SearchCatalog
         {
             public ulong InstallIdentity;
-            public IGH_ObjectProxy[] OrderedProxies;
             public CatalogEntry[] Entries;
             public Dictionary<Guid, CatalogEntry> ByGuid;
-            public int BuiltCount;
-            public bool Complete;
-        }
-
-        private sealed class LiveRequest
-        {
-            public readonly SearchRequest Request;
-            public readonly SearchTicket Ticket;
-            public readonly Action<SearchResult> Completed;
-
-            public LiveRequest(SearchRequest request, SearchTicket ticket, Action<SearchResult> completed)
-            {
-                Request = request;
-                Ticket = ticket;
-                Completed = completed;
-            }
         }
 
         private sealed class PreparedKey : IEquatable<PreparedKey>
@@ -151,17 +122,13 @@ namespace Blendify
             private readonly bool _draggedFromInput;
             private readonly SocketRankingWeights _weights;
             private readonly int _limit;
-            private readonly int _generation;
-
-            public int Generation => _generation;
 
             public PreparedKey(
                 Type draggedType,
                 string[] draggedAliases,
                 bool draggedFromInput,
                 SocketRankingWeights weights,
-                int limit,
-                int generation)
+                int limit)
             {
                 _draggedType = draggedType;
                 _draggedAliases = draggedAliases == null
@@ -170,7 +137,6 @@ namespace Blendify
                 _draggedFromInput = draggedFromInput;
                 _weights = weights;
                 _limit = limit;
-                _generation = generation;
             }
 
             public bool Equals(PreparedKey other)
@@ -181,7 +147,6 @@ namespace Blendify
                     || _draggedFromInput != other._draggedFromInput
                     || !_weights.Equals(other._weights)
                     || _limit != other._limit
-                    || _generation != other._generation
                     || _draggedAliases.Length != other._draggedAliases.Length)
                     return false;
                 for (int i = 0; i < _draggedAliases.Length; i++)
@@ -204,7 +169,6 @@ namespace Blendify
                     hash = hash * 31 + _draggedFromInput.GetHashCode();
                     hash = hash * 31 + _weights.GetHashCode();
                     hash = hash * 31 + _limit;
-                    hash = hash * 31 + _generation;
                     hash = hash * 31 + _draggedAliases.Length;
                     for (int i = 0; i < _draggedAliases.Length; i++)
                     {
@@ -219,16 +183,13 @@ namespace Blendify
 
         private sealed class PreparedMap
         {
-            public readonly int Generation;
             public readonly Dictionary<PreparedKey, RankedHit[]> Hits;
             public readonly List<PreparedKey> Order;
 
             public PreparedMap(
-                int generation,
                 Dictionary<PreparedKey, RankedHit[]> hits,
                 List<PreparedKey> order)
             {
-                Generation = generation;
                 Hits = hits;
                 Order = order;
             }
@@ -242,8 +203,111 @@ namespace Blendify
 
         private readonly record struct SocketMatch(int Compatibility, bool AliasMatch);
 
-        /// <summary>Starts the background search worker once; safe to call repeatedly.</summary>
-        public static void EnsureStarted()
+        /// <summary>
+        /// Loads the persisted index or builds it synchronously on the UI thread.
+        /// Returns false while the component server is still loading or has no proxies,
+        /// so the caller can retry on the next canvas paint.
+        /// </summary>
+        public static bool Initialize()
+        {
+            if (_catalog != null)
+                return true;
+            try
+            {
+                if (!Instances.IsComponentServer)
+                    return false;
+                var server = Instances.ComponentServer;
+                if (server == null || server.IsLoading)
+                    return false;
+                var proxies = server.ObjectProxies;
+                if (proxies == null || proxies.Count == 0)
+                    return false;
+
+                var proxyMap = SnapshotProxies();
+                if (proxyMap == null || proxyMap.Count == 0)
+                    return false;
+
+                IGH_ObjectProxy[] ordered;
+                try
+                {
+                    ordered = OrderProxies(proxyMap);
+                }
+                catch
+                {
+                    ordered = Array.Empty<IGH_ObjectProxy>();
+                }
+                if (ordered.Length == 0)
+                    return false;
+
+                ulong identity = 0;
+                try
+                {
+                    identity = SearchIndexStore.ComputeInstallIdentity(ordered);
+                }
+                catch
+                {
+                }
+
+                if (TryLoadCatalog(identity, ordered, out var loaded, out var loadedConversions))
+                {
+                    Conversions.Clear();
+                    if (loadedConversions != null)
+                    {
+                        foreach (var pair in loadedConversions)
+                            Conversions[pair.Key] = pair.Value;
+                    }
+                    _snapshotDirty = false;
+                    Volatile.Write(ref _prepared, (PreparedMap)null);
+                    _catalog = loaded;
+                    return true;
+                }
+
+                Conversions.Clear();
+                var coreByLibrary = new Dictionary<Guid, bool>();
+                var entries = new CatalogEntry[ordered.Length];
+                var byGuid = new Dictionary<Guid, CatalogEntry>(ordered.Length);
+                for (int i = 0; i < ordered.Length; i++)
+                {
+                    var proxy = ordered[i];
+                    CatalogEntry entry;
+                    try
+                    {
+                        entry = CreateEntry(proxy, coreByLibrary);
+                    }
+                    catch
+                    {
+                        entry = new CatalogEntry
+                        {
+                            Guid = SafeGuid(proxy),
+                            Proxy = proxy,
+                            Name = string.Empty,
+                            Core = false,
+                            Exposure = GH_Exposure.hidden,
+                            Signature = SocketSignature.Empty,
+                        };
+                    }
+                    entries[i] = entry;
+                    if (entry != null && !byGuid.ContainsKey(entry.Guid))
+                        byGuid[entry.Guid] = entry;
+                }
+
+                _catalog = new SearchCatalog
+                {
+                    InstallIdentity = identity,
+                    Entries = entries,
+                    ByGuid = byGuid,
+                };
+                _snapshotDirty = true;
+                SaveSnapshotIfDirty();
+                return true;
+            }
+            catch
+            {
+                return false;
+            }
+        }
+
+        private static void EnsureWorkerStarted()
         {
             if (Volatile.Read(ref _worker) != null)
                 return;
@@ -263,28 +327,25 @@ namespace Blendify
         }
 
         /// <summary>
-        /// Registers the UI-thread message pump used to construct proxies safely in
-        /// short slices. The dispatcher returns false if the UI cannot accept work.
-        /// Must be called on the UI thread.
-        /// </summary>
-        public static void SetUiDispatcher(Func<Action, bool> dispatcher)
-        {
-            if (dispatcher == null)
-                return;
-            Volatile.Write(ref _uiDispatcher, dispatcher);
-            CommandSignal.Set();
-        }
-
-        /// <summary>
-        /// Queues a search request. The callback runs on the worker thread, receives
-        /// progressive results while the index is incomplete, and never runs for a
-        /// cancelled ticket.
+        /// Queues a search request. The callback runs once on the worker thread with the
+        /// final result and never runs for a cancelled ticket.
         /// </summary>
         public static void Submit(SearchRequest request, SearchTicket ticket, Action<SearchResult> completed)
         {
             if (request == null || ticket == null || completed == null || ticket.IsCancelled)
                 return;
-            EnsureStarted();
+            if (_catalog == null)
+            {
+                try
+                {
+                    completed(new SearchResult { Hits = Array.Empty<RankedHit>() });
+                }
+                catch
+                {
+                }
+                return;
+            }
+            EnsureWorkerStarted();
             Enqueue(() => HandleSubmit(request, ticket, completed));
         }
 
@@ -316,12 +377,14 @@ namespace Blendify
                 ? Array.Empty<string>()
                 : (string[])draggedAliases.Clone();
 
-            EnsureStarted();
+            if (_catalog == null)
+                return;
+            EnsureWorkerStarted();
             Enqueue(() => HandlePrefetch(draggedType, draggedAliases, draggedFromInput, weights, limit));
         }
 
         /// <summary>
-        /// Lock-free UI read of a prepared suggestion array for the current index generation.
+        /// Lock-free UI read of a prepared suggestion array.
         /// </summary>
         public static bool TryGetPreparedSuggestions(
             Type draggedType,
@@ -332,12 +395,11 @@ namespace Blendify
             out RankedHit[] hits)
         {
             hits = null;
-            int generation = Volatile.Read(ref _generation);
             var map = Volatile.Read(ref _prepared);
-            if (map == null || map.Generation != generation)
+            if (map == null)
                 return false;
             var key = new PreparedKey(
-                draggedType, draggedAliases, draggedFromInput, weights, ClampLimit(limit), generation);
+                draggedType, draggedAliases, draggedFromInput, weights, ClampLimit(limit));
             if (!map.Hits.TryGetValue(key, out var prepared))
                 return false;
             hits = prepared;
@@ -379,41 +441,11 @@ namespace Blendify
 
         private static void WorkerLoop()
         {
-            WaitForComponentServer();
             while (true)
             {
                 try
                 {
-                    if (_catalog == null)
-                    {
-                        InitializeIndex();
-                        UpdateLiveRequests();
-                    }
-
-                    bool processed = ProcessCommands();
-                    var catalog = _catalog;
-                    if (catalog == null)
-                        continue;
-                    if (!catalog.Complete)
-                    {
-                        if (BuildBatch())
-                        {
-                            ProcessCommands();
-                            if (catalog.Complete || DateTime.UtcNow >= _nextLiveUpdateUtc)
-                            {
-                                UpdateLiveRequests();
-                                _nextLiveUpdateUtc = DateTime.UtcNow.AddMilliseconds(200);
-                            }
-                            SaveSnapshotIfDirty();
-                        }
-                        else
-                        {
-                            CommandSignal.WaitOne(25);
-                        }
-                        continue;
-                    }
-
-                    if (!processed)
+                    if (!ProcessCommands())
                         CommandSignal.WaitOne();
                 }
                 catch
@@ -421,109 +453,6 @@ namespace Blendify
                     Thread.Sleep(25);
                 }
             }
-        }
-
-        /// <summary>
-        /// Invalidates the in-memory index after the component server changes (late
-        /// plugin load or user-object update); safe to call from any thread.
-        /// </summary>
-        public static void NotifyComponentServerChanged()
-        {
-            if (Volatile.Read(ref _indexReady) == 0)
-                return;
-            Enqueue(InvalidateIndex);
-        }
-
-        private static void InvalidateIndex()
-        {
-            Volatile.Write(ref _indexReady, 0);
-            _catalog = null;
-            Conversions.Clear();
-            CoreByLibrary.Clear();
-            _snapshotDirty = false;
-            _nextSaveAttemptTicks = 0;
-            _nextLiveUpdateUtc = DateTime.MinValue;
-            Interlocked.Increment(ref _generation);
-            Volatile.Write(ref _prepared, (PreparedMap)null);
-        }
-
-        private static bool RefreshIndexIfProxyCountChanged()
-        {
-            var catalog = _catalog;
-            if (catalog == null || !catalog.Complete)
-                return false;
-            try
-            {
-                var proxies = Instances.ComponentServer?.ObjectProxies;
-                if (proxies != null && proxies.Count != catalog.OrderedProxies.Length)
-                {
-                    InvalidateIndex();
-                    return true;
-                }
-            }
-            catch
-            {
-            }
-            return false;
-        }
-
-        private static void WaitForComponentServer()
-        {
-            while (true)
-            {
-                try
-                {
-                    if (Instances.IsComponentServer)
-                    {
-                        var server = Instances.ComponentServer;
-                        if (server != null && !server.IsLoading)
-                            return;
-                    }
-                }
-                catch
-                {
-                }
-                Thread.Sleep(25);
-            }
-        }
-
-        private static void InitializeIndex()
-        {
-            Dictionary<Guid, IGH_ObjectProxy> proxyMap = SnapshotProxies();
-            while (proxyMap == null || proxyMap.Count == 0)
-            {
-                Thread.Sleep(25);
-                proxyMap = SnapshotProxies();
-            }
-
-            IGH_ObjectProxy[] ordered;
-            try
-            {
-                ordered = OrderProxies(proxyMap);
-            }
-            catch
-            {
-                ordered = Array.Empty<IGH_ObjectProxy>();
-            }
-
-            ulong identity = 0;
-            try
-            {
-                identity = SearchIndexStore.ComputeInstallIdentity(ordered);
-            }
-            catch
-            {
-            }
-
-            CoreByLibrary.Clear();
-            if (TryLoadCatalog(identity, ordered))
-            {
-                Volatile.Write(ref _indexReady, 1);
-                Interlocked.Increment(ref _generation);
-                Volatile.Write(ref _prepared, (PreparedMap)null);
-                return;
-            }
-            BeginFreshBuild(identity, ordered);
         }
 
         private static Dictionary<Guid, IGH_ObjectProxy> SnapshotProxies()
@@ -600,8 +529,14 @@ namespace Blendify
             }
         }
 
-        private static bool TryLoadCatalog(ulong identity, IGH_ObjectProxy[] ordered)
+        private static bool TryLoadCatalog(
+            ulong identity,
+            IGH_ObjectProxy[] ordered,
+            out SearchCatalog catalog,
+            out Dictionary<(Type, Type), bool> conversions)
         {
+            catalog = null;
+            conversions = null;
             try
             {
                 if (!SearchIndexStore.TryLoad(out var snapshot) || snapshot == null)
@@ -654,21 +589,21 @@ namespace Blendify
                     byGuid.Add(entry.Guid, entry);
                 }
 
-                LoadConversions(snapshot, types);
-                _catalog = new SearchCatalog
+                var loadedConversions = new Dictionary<(Type, Type), bool>();
+                LoadConversions(snapshot, types, loadedConversions);
+                catalog = new SearchCatalog
                 {
                     InstallIdentity = identity,
-                    OrderedProxies = ordered,
                     Entries = entries,
                     ByGuid = byGuid,
-                    BuiltCount = entries.Length,
-                    Complete = true,
                 };
-                _snapshotDirty = false;
+                conversions = loadedConversions;
                 return true;
             }
             catch
             {
+                catalog = null;
+                conversions = null;
                 return false;
             }
         }
@@ -692,9 +627,12 @@ namespace Blendify
             return result;
         }
 
-        private static void LoadConversions(SearchIndexSnapshot snapshot, Type[] types)
+        private static void LoadConversions(
+            SearchIndexSnapshot snapshot,
+            Type[] types,
+            Dictionary<(Type, Type), bool> conversions)
         {
-            Conversions.Clear();
+            conversions.Clear();
             var records = snapshot.Compatibility;
             if (records == null || types == null)
                 return;
@@ -709,138 +647,8 @@ namespace Blendify
                 Type consumer = types[record.ConsumerType];
                 if (producer == null || consumer == null)
                     continue;
-                Conversions[(producer, consumer)] = record.Result;
+                conversions[(producer, consumer)] = record.Result;
             }
-        }
-
-        private static void BeginFreshBuild(ulong identity, IGH_ObjectProxy[] ordered)
-        {
-            Conversions.Clear();
-            _snapshotDirty = false;
-            CoreByLibrary.Clear();
-            _catalog = new SearchCatalog
-            {
-                InstallIdentity = identity,
-                OrderedProxies = ordered,
-                Entries = new CatalogEntry[ordered.Length],
-                ByGuid = new Dictionary<Guid, CatalogEntry>(ordered.Length),
-            };
-        }
-
-        private static bool BuildBatch()
-        {
-            var catalog = _catalog;
-            if (catalog == null || catalog.Complete)
-                return false;
-
-            var ordered = catalog.OrderedProxies;
-            int total = ordered?.Length ?? 0;
-            if (catalog.BuiltCount >= total)
-            {
-                CompleteCatalog(catalog);
-                return true;
-            }
-
-            var dispatcher = Volatile.Read(ref _uiDispatcher);
-            if (dispatcher == null)
-                return false;
-
-            var done = new ManualResetEventSlim(false);
-            try
-            {
-                bool posted = dispatcher(() =>
-                {
-                    try
-                    {
-                        BuildBatchOnUi(catalog);
-                    }
-                    catch
-                    {
-                    }
-                    finally
-                    {
-                        done.Set();
-                    }
-                });
-                if (!posted)
-                {
-                    done.Dispose();
-                    return false;
-                }
-            }
-            catch
-            {
-                done.Dispose();
-                return false;
-            }
-            if (!done.Wait(5000))
-            {
-                // The callback may still run against this discarded catalog; invalidate
-                // so the worker starts from a clean state.
-                InvalidateIndex();
-                return false;
-            }
-            done.Dispose();
-
-            if (catalog.BuiltCount >= total)
-                CompleteCatalog(catalog);
-            return true;
-        }
-
-        /// <summary>
-        /// Runs on the UI thread in short slices. Component construction stays on
-        /// Grasshopper's UI thread (as it does in stock Grasshopper); only a small
-        /// time slice runs per posted message so input and repaints interleave.
-        /// </summary>
-        private static void BuildBatchOnUi(SearchCatalog catalog)
-        {
-            if (catalog == null || catalog.Complete)
-                return;
-            var ordered = catalog.OrderedProxies;
-            int total = ordered?.Length ?? 0;
-            var stopwatch = Stopwatch.StartNew();
-            int processed = 0;
-            while (catalog.BuiltCount < total && processed < BatchSize)
-            {
-                if (processed > 0 && stopwatch.ElapsedMilliseconds >= UiBatchBudgetMs)
-                    break;
-                int index = catalog.BuiltCount;
-                var proxy = ordered[index];
-                CatalogEntry entry;
-                try
-                {
-                    entry = CreateEntry(proxy, CoreByLibrary);
-                }
-                catch
-                {
-                    entry = new CatalogEntry
-                    {
-                        Guid = SafeGuid(proxy),
-                        Proxy = proxy,
-                        Name = string.Empty,
-                        Core = false,
-                        Exposure = GH_Exposure.hidden,
-                        Signature = SocketSignature.Empty,
-                    };
-                }
-                catalog.Entries[index] = entry;
-                if (entry != null && !catalog.ByGuid.ContainsKey(entry.Guid))
-                    catalog.ByGuid[entry.Guid] = entry;
-                catalog.BuiltCount = index + 1;
-                processed++;
-            }
-        }
-
-        private static void CompleteCatalog(SearchCatalog catalog)
-        {
-            if (catalog == null || catalog.Complete)
-                return;
-            catalog.Complete = true;
-            Volatile.Write(ref _indexReady, 1);
-            Interlocked.Increment(ref _generation);
-            Volatile.Write(ref _prepared, (PreparedMap)null);
-            _snapshotDirty = true;
-            SaveSnapshotIfDirty();
         }
 
         private static CatalogEntry CreateEntry(
@@ -967,49 +775,9 @@ namespace Blendify
             {
                 return null;
             }
-            if (_catalog != null && _catalog.ByGuid.TryGetValue(guid, out var entry))
-                return entry;
-            return CreateEntryOnUi(proxy);
-        }
-
-        private static CatalogEntry CreateEntryOnUi(IGH_ObjectProxy proxy)
-        {
-            var dispatcher = Volatile.Read(ref _uiDispatcher);
-            if (dispatcher == null)
+            var catalog = _catalog;
+            if (catalog == null || !catalog.ByGuid.TryGetValue(guid, out var entry))
                 return null;
-            CatalogEntry entry = null;
-            var done = new ManualResetEventSlim(false);
-            try
-            {
-                bool posted = dispatcher(() =>
-                {
-                    try
-                    {
-                        entry = CreateEntry(proxy, CoreByLibrary);
-                    }
-                    catch
-                    {
-                        entry = null;
-                    }
-                    finally
-                    {
-                        done.Set();
-                    }
-                });
-                if (!posted)
-                {
-                    done.Dispose();
-                    return null;
-                }
-            }
-            catch
-            {
-                done.Dispose();
-                return null;
-            }
-            if (!done.Wait(5000))
-                return null;
-            done.Dispose();
             return entry;
         }
 
@@ -1018,90 +786,26 @@ namespace Blendify
         {
             if (request == null || ticket == null || completed == null)
                 return;
-            LiveRequest live = null;
             try
             {
                 if (ticket.IsCancelled)
                     return;
-
-                bool incomplete = _catalog == null || !_catalog.Complete;
-                if (incomplete)
-                {
-                    live = new LiveRequest(request, ticket, completed);
-                    LiveRequests.Add(live);
-                }
-
                 SearchResult result = null;
-                bool failed = false;
                 try
                 {
                     result = Evaluate(request, ticket);
                 }
                 catch
                 {
-                    failed = true;
+                    result = null;
                 }
-
                 if (ticket.IsCancelled)
-                {
-                    if (live != null)
-                        LiveRequests.Remove(live);
                     return;
-                }
-                if (failed || result == null)
-                {
-                    if (live != null)
-                        LiveRequests.Remove(live);
-                    Deliver(completed, ticket, null);
-                    return;
-                }
-
                 Deliver(completed, ticket, result);
-                if (live != null && result.IsComplete)
-                    LiveRequests.Remove(live);
             }
             finally
             {
                 SaveSnapshotIfDirty();
-            }
-        }
-
-        private static void UpdateLiveRequests()
-        {
-            if (LiveRequests.Count == 0)
-                return;
-            for (int i = LiveRequests.Count - 1; i >= 0; i--)
-            {
-                var live = LiveRequests[i];
-                if (live.Ticket.IsCancelled)
-                {
-                    LiveRequests.RemoveAt(i);
-                    continue;
-                }
-                SearchResult result = null;
-                bool failed = false;
-                try
-                {
-                    result = Evaluate(live.Request, live.Ticket);
-                }
-                catch
-                {
-                    failed = true;
-                }
-                if (live.Ticket.IsCancelled)
-                {
-                    LiveRequests.RemoveAt(i);
-                    continue;
-                }
-                if (failed || result == null)
-                {
-                    LiveRequests.RemoveAt(i);
-                    Deliver(live.Completed, live.Ticket, null);
-                    continue;
-                }
-                Deliver(live.Completed, live.Ticket, result);
-                if (result.IsComplete)
-                    LiveRequests.RemoveAt(i);
             }
         }
 
@@ -1129,13 +833,10 @@ namespace Blendify
             try
             {
                 var catalog = _catalog;
-                if (catalog == null || !catalog.Complete)
+                if (catalog == null)
                     return;
-                if (RefreshIndexIfProxyCountChanged())
-                    return;
-                int generation = Volatile.Read(ref _generation);
                 var key = new PreparedKey(
-                    draggedType, draggedAliases, draggedFromInput, weights, limit, generation);
+                    draggedType, draggedAliases, draggedFromInput, weights, limit);
                 if (HasPrepared(key))
                     return;
 
@@ -1163,13 +864,8 @@ namespace Blendify
                 {
                     hits = null;
                 }
-                if (hits != null
-                    && ReferenceEquals(_catalog, catalog)
-                    && catalog.Complete
-                    && Volatile.Read(ref _generation) == generation)
-                {
+                if (hits != null)
                     StorePrepared(key, hits);
-                }
             }
             finally
             {
@@ -1180,9 +876,7 @@ namespace Blendify
         private static bool HasPrepared(PreparedKey key)
         {
             var map = Volatile.Read(ref _prepared);
-            return map != null
-                && map.Generation == key.Generation
-                && map.Hits.ContainsKey(key);
+            return map != null && map.Hits.ContainsKey(key);
         }
 
         private static void StorePrepared(PreparedKey key, RankedHit[] hits)
@@ -1190,7 +884,7 @@ namespace Blendify
             var current = Volatile.Read(ref _prepared);
             Dictionary<PreparedKey, RankedHit[]> map;
             List<PreparedKey> order;
-            if (current != null && current.Generation == key.Generation)
+            if (current != null)
             {
                 map = new Dictionary<PreparedKey, RankedHit[]>(current.Hits, current.Hits.Comparer);
                 order = new List<PreparedKey>(current.Order);
@@ -1218,57 +912,28 @@ namespace Blendify
             }
             Volatile.Write(
                 ref _prepared,
-                new PreparedMap(key.Generation, map, order));
+                new PreparedMap(map, order));
         }
 
         private static void SaveSnapshotIfDirty()
         {
             var catalog = _catalog;
-            if (catalog == null || !catalog.Complete || !_snapshotDirty)
+            if (catalog == null || !_snapshotDirty)
                 return;
-            long now = DateTime.UtcNow.Ticks;
-            if (now < _nextSaveAttemptTicks)
-                return;
-            SearchIndexSnapshot snapshot;
             try
             {
-                snapshot = BuildSnapshot(catalog);
+                var snapshot = BuildSnapshot(catalog);
+                if (snapshot != null && SearchIndexStore.TrySave(snapshot))
+                    _snapshotDirty = false;
             }
             catch
             {
-                _nextSaveAttemptTicks = now + TimeSpan.FromSeconds(5).Ticks;
-                return;
-            }
-            if (snapshot == null)
-            {
-                _nextSaveAttemptTicks = now + TimeSpan.FromSeconds(5).Ticks;
-                return;
-            }
-            bool saved = false;
-            try
-            {
-                saved = SearchIndexStore.TrySave(snapshot);
-            }
-            catch
-            {
-                saved = false;
-            }
-            if (saved)
-            {
-                _snapshotDirty = false;
-                _nextSaveAttemptTicks = 0;
-            }
-            else
-            {
-                _nextSaveAttemptTicks = now + TimeSpan.FromSeconds(5).Ticks;
             }
         }
 
         private static SearchIndexSnapshot BuildSnapshot(SearchCatalog catalog)
         {
-            if (catalog == null || !catalog.Complete
-                || catalog.Entries == null
-                || catalog.BuiltCount < catalog.Entries.Length)
+            if (catalog == null || catalog.Entries == null)
                 return null;
 
             var typeKeys = new List<string>();
@@ -1343,7 +1008,6 @@ namespace Blendify
 
         private static SearchResult Evaluate(SearchRequest request, SearchTicket ticket)
         {
-            bool complete = _catalog != null && _catalog.Complete;
             if (request.Suggestions)
             {
                 var ranked = BuildSuggestions(request, ticket);
@@ -1353,12 +1017,11 @@ namespace Blendify
                 return new SearchResult
                 {
                     Hits = ranked.ToArray(),
-                    IsComplete = complete,
                     Implied = null,
                 };
             }
             if (request.NativeHandlerSuppressed)
-                return BuildSuppressedQuery(request, ticket, complete);
+                return BuildSuppressedQuery(request, ticket);
 
             var fallback = BuildQuery(request, ticket);
             if (fallback == null)
@@ -1367,7 +1030,6 @@ namespace Blendify
             return new SearchResult
             {
                 Hits = fallback.ToArray(),
-                IsComplete = complete,
                 Implied = null,
             };
         }
@@ -1380,8 +1042,7 @@ namespace Blendify
             var catalog = _catalog;
             if (catalog == null || catalog.Entries == null)
                 return ranked;
-            int built = Math.Min(catalog.BuiltCount, catalog.Entries.Length);
-            for (int i = 0; i < built; i++)
+            for (int i = 0; i < catalog.Entries.Length; i++)
             {
                 if ((i & 63) == 0 && ticket.IsCancelled)
                     return null;
@@ -1421,7 +1082,7 @@ namespace Blendify
         }
 
         private static SearchResult BuildSuppressedQuery(
-            SearchRequest request, SearchTicket ticket, bool complete)
+            SearchRequest request, SearchTicket ticket)
         {
             string text = (request.Query ?? string.Empty).Trim();
             if (text.Length == 0)
@@ -1429,7 +1090,6 @@ namespace Blendify
                 return new SearchResult
                 {
                     Hits = Array.Empty<RankedHit>(),
-                    IsComplete = complete,
                     Implied = null,
                 };
             }
@@ -1457,7 +1117,6 @@ namespace Blendify
                 return new SearchResult
                 {
                     Hits = ranked.ToArray(),
-                    IsComplete = complete,
                     Implied = implied,
                 };
             }
@@ -1474,7 +1133,6 @@ namespace Blendify
                 return new SearchResult
                 {
                     Hits = Array.Empty<RankedHit>(),
-                    IsComplete = complete,
                     Implied = null,
                 };
             }
@@ -1562,7 +1220,6 @@ namespace Blendify
             return new SearchResult
             {
                 Hits = rankedHits.ToArray(),
-                IsComplete = complete,
                 Implied = null,
             };
         }

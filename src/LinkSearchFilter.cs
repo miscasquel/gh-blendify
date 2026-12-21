@@ -387,9 +387,9 @@ namespace Blendify
                 if (!ReferenceEquals(_pending, ticket) || ticket.IsCancelled || _dialog.IsDisposed)
                     return;
 
+                _pending = null;
                 if (result == null)
                 {
-                    _pending = null;
                     Disable();
                     return;
                 }
@@ -400,17 +400,13 @@ namespace Blendify
                 var hitList = Bridge.GetHitList(_dialog);
                 if (hitList == null)
                 {
-                    _pending = null;
                     Disable();
                     return;
                 }
 
                 int count = ApplyHits(hitList, result.Hits);
-                if (count == 0 && result.IsComplete)
+                if (count == 0)
                     _dialog.SetMessage("No compatible results…");
-
-                if (result.IsComplete)
-                    _pending = null;
             }
             catch
             {

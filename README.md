@@ -101,14 +101,16 @@ with Rhino, so there is nothing else to install.
   user objects count as non-core. The type, alias and core-library multipliers are
   configurable in the Blendify settings and are also used when picking sockets for
   insertion and auto-connect.
-- Search indexing and ranking run on a background worker started at Grasshopper launch.
-  Component socket discovery runs on the UI thread in short posted slices so component
-  constructors use Grasshopper's normal thread without blocking input. Signatures and
-  goo-conversion results are saved in `Blendify.search-index.bin` in Grasshopper's
-  settings folder and reused across sessions while Rhino, Grasshopper, installed
-  libraries and custom nodes are unchanged; any such change rebuilds the index in the
-  background. Dragging a wire prefetches compatible suggestions so releasing it opens
-  the popup already populated.
+- The search index is built or refreshed synchronously during Grasshopper startup. The
+  first launch after installing or updating Blendify, or after changes to Rhino,
+  Grasshopper, installed libraries or custom nodes, may freeze Grasshopper while the
+  index completes. The index and goo-conversion results are saved in
+  `Blendify.search-index.bin` in Grasshopper's settings folder and reused across sessions
+  while the installation is unchanged, so subsequent launches load it quickly. Changes
+  to plugins or user objects while Grasshopper is running are picked up next session.
+  Search ranking and wire-drag prefetching run on a background worker off the UI thread;
+  dragging a wire prefetches compatible suggestions so releasing it opens the popup
+  already populated.
 - The link-search popup opens whenever a wire drag ends without Grasshopper making a
   connection, even when the release is over a group or another wire. Releasing outside the
   canvas or cancelling with `Esc` does not open it.
@@ -175,7 +177,7 @@ src/
   CanvasState.cs               gesture routing + wire-drag suggestion prefetch
   PopupBridge.cs               guarded reflection bridge to GH_PopupSearchDialog internals
   LinkSearchFilter.cs          applies prepared/background search results to the popup
-  SearchEngine.cs              background index worker, ranking and prepared suggestions
+  SearchEngine.cs              synchronous index preparation, ranking worker, prepared suggestions
   SearchIndexFile.cs           persisted search-index binary format and validation
   SearchIndexStore.cs          search-index file, install identity and type keys
   GhOps.cs                     wire queries, insertion, connect/cut with undo

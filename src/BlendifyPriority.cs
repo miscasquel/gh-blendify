@@ -12,18 +12,6 @@ namespace Blendify
         public override GH_LoadingInstruction PriorityLoad()
         {
             BlendifySettings.Load();
-            SearchEngine.EnsureStarted();
-            try
-            {
-                if (Instances.IsComponentServer)
-                {
-                    Instances.ComponentServer.GHAFileLoaded +=
-                        (s, e) => SearchEngine.NotifyComponentServerChanged();
-                }
-            }
-            catch
-            {
-            }
             Instances.CanvasCreated += CanvasHooks.Attach;
             // The editor may already exist when the plugin is (re)loaded.
             CanvasHooks.Attach(Instances.ActiveCanvas);

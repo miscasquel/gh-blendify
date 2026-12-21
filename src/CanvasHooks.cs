@@ -20,23 +20,20 @@ namespace Blendify
             if (canvas == null)
                 return;
 
+            // Load or build the search index synchronously while the component server is ready.
+            if (!SearchEngine.Initialize())
+            {
+                void Retry(GH_Canvas sender)
+                {
+                    if (!SearchEngine.Initialize())
+                        return;
+                    canvas.CanvasPostPaintObjects -= Retry;
+                }
+                canvas.CanvasPostPaintObjects += Retry;
+            }
+
             // Install on the UI thread so the filter catches MMB before GH opens its radial menu.
             MmbInputFilter.Install();
-            SearchEngine.SetUiDispatcher(action =>
-            {
-                try
-                {
-                    if (canvas.IsDisposed || !canvas.IsHandleCreated)
-                        return false;
-                    canvas.BeginInvoke(action);
-                    return true;
-                }
-                catch (InvalidOperationException)
-                {
-                    return false;
-                }
-            });
-            SearchEngine.EnsureStarted();
             if (States.TryGetValue(canvas, out _))
                 return;
 
