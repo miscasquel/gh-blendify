@@ -9,6 +9,7 @@ Blender-style mouse controls for the Grasshopper canvas (Rhino 8 / 9, Windows an
 | **Middle mouse drag** | Pan the canvas (replaces GH's MMB radial menu; space bar still opens it). |
 | **Shift + right-drag across wires** | On release, insert one Relay per distinct source output among the wires the stroke crosses. Each relay is placed at the midpoint of the stroke/wire intersections for its source and reroutes that source's swept links through itself (one undo step). A trail and wire highlights preview the relays while dragging; a plain Shift+RMB click does nothing. |
 | **Ctrl + right-drag across wires** | Cut every wire the stroke crosses (single undo step). |
+| **Ctrl + X** | Delete the selected components and parameters with reconnect (single undo step). Each wire leaving a removed node is reattached to the best-fitting incoming source by socket type; the topmost input wins ties, and one source can feed several outgoing wires. |
 | **Drag a wire from a socket and release without connecting** | Open the component search filtered to components and parameters with a compatible output (when dragged from an input) or input (when dragged from an output), showing suggestions immediately without typing, prioritising exact socket-type matches, matching socket aliases (name/nickname) and core Grasshopper components; the created component is auto-connected to the best weighted compatible socket. |
 | **Drag a node with free outputs onto a wire** | Insert/splice it into a wire its bounding box intersects. Eligible wires highlight while dragging; the eligible wire closest to the cursor is highlighted and used on drop. When the wire is shorter than 1.3 times the dragged node's width, the canvas splits to the right of the node's pivot by the node's width (like Grasshopper's Alt+LMB split) and the node is centred on the wire midpoint, in the same undo step. The wire's source feeds the free node input best matching its data only when none of the node's inputs are connected, and the node's output best matching the wire's target replaces the wire's target source. Otherwise the old source is left unconnected. |
 
@@ -126,6 +127,12 @@ with Rhino, so there is nothing else to install.
   cable is effectively cut upstream. Hold `Alt` on release to suppress the automatic
   connection (the suppress modifier is configurable in the keymap). Dragging a
   multi-object selection never auto-inserts.
+- Ctrl+X and *Edit → Cut* replace Grasshopper's cut-to-clipboard when only components
+  and parameters are selected. They remove them and reconnect their wires: incoming
+  sources are ranked for each outgoing target by socket compatibility (exact,
+  assignable/castable, generic, then incompatible fallback), ties keep the higher input,
+  and inputs may be reused for several outputs. Selections containing other objects keep
+  Grasshopper's stock cut behaviour.
 - When the wire being inserted on is horizontally shorter than 1.3 times the inserted
   node's width, every non-group object whose pivot is right of the inserted node shifts
   right by the inserted node's width, mirroring Grasshopper's Alt+LMB canvas split, and

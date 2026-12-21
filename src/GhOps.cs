@@ -244,6 +244,120 @@ namespace Blendify
         }
 
         /// <summary>
+        /// Selected components and parameters eligible for delete-with-reconnect. Returns
+        /// null when the selection is empty or contains anything else.
+        /// </summary>
+        public static List<IGH_DocumentObject> GetSelectedReconnectNodes(GH_Document document)
+        {
+            if (document == null || document.SelectedCount == 0)
+                return null;
+            var selected = document.SelectedObjects();
+            if (selected == null || selected.Count == 0)
+                return null;
+            foreach (var obj in selected)
+                if (!(obj is IGH_Component) && !(obj is IGH_Param))
+                    return null;
+            return selected;
+        }
+
+        /// <summary>
+        /// Removes the nodes, reattaching every outgoing wire to the best type-compatible
+        /// source among the nodes' connected inputs. Inputs are considered top to bottom
+        /// and may feed several outgoing wires. Recorded as one undo step.
+        /// </summary>
+        public static void DeleteWithReconnect(GH_Document document, IReadOnlyList<IGH_DocumentObject> nodes)
+        {
+            if (document == null || nodes == null || nodes.Count == 0)
+                return;
+
+            var ownedParams = new HashSet<IGH_Param>(ReferenceEqualityComparer.Instance);
+            foreach (var node in nodes)
+            {
+                foreach (var param in NodeParams(node, false))
+                    ownedParams.Add(param);
+                foreach (var param in NodeParams(node, true))
+                    ownedParams.Add(param);
+            }
+
+            var externalTargets = new List<IGH_Param>();
+            var seenTargets = new HashSet<IGH_Param>(ReferenceEqualityComparer.Instance);
+            foreach (var node in nodes)
+            {
+                foreach (var output in NodeParams(node, true))
+                {
+                    if (output?.Recipients == null)
+                        continue;
+                    foreach (var target in output.Recipients)
+                        if (target != null && !ownedParams.Contains(target) && seenTargets.Add(target))
+                            externalTargets.Add(target);
+                }
+            }
+
+            var record = new GH_UndoRecord("Blendify: Delete with Reconnect");
+            AddWireActions(record, externalTargets);
+            foreach (var node in nodes)
+                record.AddAction(new GH_RemoveObjectAction(node));
+            document.UndoUtil.RecordEvent(record);
+
+            foreach (var node in nodes)
+                ReconnectNode(node);
+            document.RemoveObjects(nodes, false);
+            document.NewSolution(false);
+        }
+
+        private static IEnumerable<IGH_Param> NodeParams(IGH_DocumentObject node, bool output)
+        {
+            if (node is IGH_Component component)
+                return output ? component.Params.Output : component.Params.Input;
+            if (node is IGH_Param param)
+                return new[] { param };
+            return Array.Empty<IGH_Param>();
+        }
+
+        private static void ReconnectNode(IGH_DocumentObject node)
+        {
+            var candidates = new List<IGH_Param>();
+            foreach (var input in NodeParams(node, false))
+            {
+                if (input?.Sources == null)
+                    continue;
+                foreach (var source in input.Sources)
+                    if (source != null)
+                        candidates.Add(source);
+            }
+
+            foreach (var output in NodeParams(node, true))
+            {
+                if (output?.Recipients == null)
+                    continue;
+                foreach (var target in output.Recipients.ToList())
+                {
+                    if (target == null)
+                        continue;
+
+                    IGH_Param best = null;
+                    int bestScore = int.MinValue;
+                    foreach (var candidate in candidates)
+                    {
+                        if (ReferenceEquals(candidate, target) || ReferenceEquals(candidate, output))
+                            continue;
+                        int score = CompatibilityScore(candidate, target);
+                        if (score > bestScore)
+                        {
+                            bestScore = score;
+                            best = candidate;
+                        }
+                    }
+
+                    if (best != null)
+                        target.ReplaceSource(output, best);
+                    else
+                        target.RemoveSource(output);
+                }
+            }
+        }
+
+        /// <summary>
         /// Connects a newly created object to the socket a wire was pulled from, replacing
         /// sources like Grasshopper's wire drop. Returns false when no socket is compatible.
         /// </summary>
