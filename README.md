@@ -3,9 +3,6 @@
 Blender-style mouse and keyboard controls for the Grasshopper canvas
 (Rhino 8 / 9, Windows and Linux via Wine).
 
-> **Media placeholder — `docs/media/hero.gif`**: short clip showing the headline
-> gestures (pan, relay insert, wire cut, wire-drop search).
-
 ## Overview
 
 Blendify brings Blender-style mouse and keyboard behaviour to the Grasshopper canvas:
@@ -25,20 +22,18 @@ double-click search, and `Ctrl+Z` undo (all Blendify edits are undoable).
 Drag with the middle mouse button to pan the canvas. Replaces Grasshopper's MMB radial
 menu; the space bar still opens it.
 
-> **Media placeholder — `docs/media/pan.gif`**
-
 #### Relay insertion
 
 Hold `Shift` and right-drag across wires: on release, one Relay is inserted per distinct
 source output and the swept links are rerouted through it.
 
-> **Media placeholder — `docs/media/relay.gif`**
+![relay](docs/media/relay.gif)
 
 #### Wire cutting
 
 Hold `Ctrl` and right-drag across wires to cut every wire the stroke crosses.
 
-> **Media placeholder — `docs/media/cut.gif`**
+![cut](docs/media/cut.gif)
 
 #### Cut with reconnect
 
@@ -53,21 +48,21 @@ Drag a wire from a socket and release without connecting to open a component sea
 already filtered and ranked for the socket's type; the created component connects
 automatically.
 
-> **Media placeholder — `docs/media/search.gif`**
+![search](docs/media/search.gif)
 
 #### Insert onto wire
 
 Drag a node with free outputs onto a wire to splice it in. Short wires also trigger a
 canvas split to make room.
 
-> **Media placeholder — `docs/media/insert.gif`**
+![insert](docs/media/insert.gif)
 
 #### Compact profiler labels
 
 With Grasshopper's Profiler widget enabled, Blendify replaces its speech balloons with
 small, color-coded solve-time labels above components and `Σ` totals on groups.
 
-> **Media placeholder — `docs/media/profiler.gif`**
+![profiler](docs/media/profiler.gif)
 
 ## Features
 
