@@ -52,12 +52,12 @@ namespace Blendify
         {
             if (producer == null || consumer == null)
                 return 2;
+            if (producer == genericType || consumer == genericType)
+                return 2; // Generic sockets are wildcards, never exact matches.
             if (producer == consumer)
                 return 4;
             if (consumer.IsAssignableFrom(producer))
                 return 3;
-            if (producer == genericType || consumer == genericType)
-                return 2;
             if (canConvert != null && canConvert(producer, consumer))
                 return 3; // Castable types are compatible with the wire's target.
             return 1; // Grasshopper itself allows any connection; keep this as a last resort.

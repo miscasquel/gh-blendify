@@ -14,6 +14,7 @@ namespace Blendify.Tests
             GeometryTests.Register(tests);
             InsertOffsetTests.Register(tests);
             SocketTests.Register(tests);
+            InsertionRoutingTests.Register(tests);
             OptionsTests.Register(tests);
             SettingsStoreTests.Register(tests);
             CaptureSessionTests.Register(tests);

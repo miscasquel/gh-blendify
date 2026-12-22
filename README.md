@@ -149,11 +149,15 @@ small, color-coded solve-time labels above components and `Σ` totals on groups.
   whose outputs are all unconnected. A wire is eligible only when its curve intersects
   the dragged node's bounding box; the eligible wire closest to the cursor is
   highlighted while dragging and receives the insertion on drop.
-- If none of the node's inputs are connected, the wire's old source feeds the
-  highest-weighted free input. If any input is already wired, its inputs are left
-  untouched and only the downstream side is reconnected through the output most
-  compatible with the wire target, leaving the old source unconnected; the cable is
-  effectively cut upstream. Dragging a multi-object selection never auto-inserts.
+- If none of the node's inputs are connected, the wire's old source feeds the most
+  primary compatible free input (required, without persistent default values and
+  preferring stream access). If any input is already wired, its inputs are left
+  untouched, leaving the old source unconnected; the cable is effectively cut upstream.
+- The downstream side is reconnected through the free output paired with the active
+  input channel when one can be identified (matching label, type or socket index), and
+  otherwise through the output most compatible with the wire target. Generic `IGH_Goo`
+  sockets are treated as wildcards, not exact type matches. Dragging a multi-object
+  selection never auto-inserts.
 - Hold `Alt` on release to suppress the automatic connection. The suppress modifier is
   configurable under [Settings → Keymap](#settings).
 - When the wire being inserted on is horizontally shorter than 1.3 times the inserted
@@ -291,6 +295,7 @@ src/
   GhOps.cs                     wire queries, insertion, connect/cut with undo
   WireGeometry.cs              pure wire curve, bounds and stroke hit geometry
   InsertOffset.cs              pure wire-insertion canvas split calculation
+  InsertionRouting.cs          pure through-channel input/output socket pairing
   SocketMatching.cs            directed socket compatibility and search-result priority
   MmbInputFilter.cs            claims MMB before Grasshopper's canvas handler
   MmbCanvasValidator.cs        suppresses GH's MMB canvas menu as a backstop

@@ -11,7 +11,8 @@ namespace Blendify.Tests
         private class Base { }
         private sealed class Derived : Base { }
         private sealed class Other { }
-        private sealed class Generic { }
+        private class Generic { }
+        private sealed class DerivedGeneric : Generic { }
 
         public static void Register(List<(string Name, Action Run)> tests)
         {
@@ -178,7 +179,9 @@ namespace Blendify.Tests
         private static void ExactAndGeneric()
         {
             Assert.Equal(4, Score(typeof(Base), typeof(Base)), "exact");
-            Assert.Equal(4, Score(typeof(Generic), typeof(Generic)), "generic exact");
+            Assert.Equal(4, Score(typeof(DerivedGeneric), typeof(DerivedGeneric)), "exact generic-derived");
+            Assert.Equal(2, Score(typeof(Generic), typeof(Generic)), "generic-to-generic is wildcard");
+            Assert.Equal(2, Score(typeof(DerivedGeneric), typeof(Generic)), "generic consumer is wildcard");
             Assert.Equal(2, Score(typeof(Generic), typeof(Base)), "generic producer");
             Assert.Equal(2, Score(typeof(Base), typeof(Generic)), "generic consumer");
         }

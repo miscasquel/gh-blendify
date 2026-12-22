@@ -35,6 +35,8 @@ namespace Blendify
             new ConcurrentDictionary<(Type, Type), Lazy<bool>>();
         private static readonly ConcurrentDictionary<Type, Lazy<MethodInfo>> CastToMethods =
             new ConcurrentDictionary<Type, Lazy<MethodInfo>>();
+        private static readonly ConcurrentDictionary<Type, PropertyInfo> PersistentDataCountProperties =
+            new ConcurrentDictionary<Type, PropertyInfo>();
         private static readonly MethodInfo CastToMethod =
             typeof(IGH_Goo).GetMethod(nameof(IGH_Goo.CastTo));
 
@@ -465,11 +467,8 @@ namespace Blendify
                     && active.DependsOn(targetObject))
                     continue;
 
-                var output = FindBestParam(obj, wireTarget, true);
-                if (output == null)
+                if (!FindInsertionSockets(obj, wireSource, wireTarget, inputSideFree, out var input, out var output))
                     continue;
-
-                var input = inputSideFree ? FindBestParam(obj, wireSource, false) : null;
                 float distance = WireGeometry.DistanceToWire(gripA, gripB, cursor);
                 if (!best.HasValue || distance < bestDistance)
                 {
@@ -583,36 +582,107 @@ namespace Blendify
             return moved;
         }
 
-        private static IGH_Param FindBestParam(IGH_DocumentObject obj, IGH_Param other, bool output)
+        private static bool FindInsertionSockets(
+            IGH_DocumentObject obj,
+            IGH_Param wireSource,
+            IGH_Param wireTarget,
+            bool inputSideFree,
+            out IGH_Param input,
+            out IGH_Param output)
         {
+            input = null;
+            output = null;
             if (obj is IGH_Param param)
-                return HasGrip(param, output) && IsFree(param, output) ? param : null;
-
-            var component = obj as IGH_Component;
-            if (component == null)
-                return null;
-
-            IGH_Param best = null;
-            int bestScore = int.MinValue;
-            bool bestAliasMatch = false;
-            foreach (var candidate in output ? component.Params.Output : component.Params.Input)
             {
-                if (!HasGrip(candidate, output) || !IsFree(candidate, output))
-                    continue;
-                int score = output
-                    ? CompatibilityScore(candidate, other)
-                    : CompatibilityScore(other, candidate);
-                bool aliasMatch = SocketMatching.AliasMatch(
-                    SocketAliases(other), SocketAliases(candidate));
-                if (SocketMatching.IsBetter(
-                    score, aliasMatch, bestScore, bestAliasMatch, BlendifySettings.Current.Ranking))
-                {
-                    bestScore = score;
-                    bestAliasMatch = aliasMatch;
-                    best = candidate;
-                }
+                if (!HasGrip(param, true) || !IsFree(param, true))
+                    return false;
+                output = param;
+                if (inputSideFree && HasGrip(param, false) && IsFree(param, false))
+                    input = param;
+                return true;
             }
-            return best;
+
+            if (!(obj is IGH_Component component))
+                return false;
+
+            IReadOnlyList<RoutingSocket> freeInputs = inputSideFree
+                ? DescribeSockets(component.Params.Input, false, false)
+                : Array.Empty<RoutingSocket>();
+            IReadOnlyList<RoutingSocket> activeInputs = inputSideFree
+                ? Array.Empty<RoutingSocket>()
+                : DescribeSockets(component.Params.Input, false, true);
+            var freeOutputs = DescribeSockets(component.Params.Output, true, false);
+            if (freeOutputs.Count == 0)
+                return false;
+
+            var choice = InsertionRouting.Choose(
+                freeInputs,
+                activeInputs,
+                freeOutputs,
+                DescribeEndpoint(wireSource),
+                DescribeEndpoint(wireTarget),
+                typeof(IGH_Goo),
+                GooConverter,
+                BlendifySettings.Current.Ranking);
+            if (choice.OutputIndex < 0 || choice.OutputIndex >= component.Params.Output.Count)
+                return false;
+            output = component.Params.Output[choice.OutputIndex];
+            if (choice.InputIndex >= 0)
+            {
+                if (choice.InputIndex >= component.Params.Input.Count)
+                    return false;
+                input = component.Params.Input[choice.InputIndex];
+            }
+            return true;
+        }
+
+        private static List<RoutingSocket> DescribeSockets(
+            IEnumerable<IGH_Param> parameters, bool output, bool activeOnly)
+        {
+            var sockets = new List<RoutingSocket>();
+            int index = 0;
+            foreach (var candidate in parameters)
+            {
+                int socketIndex = index++;
+                if (candidate == null)
+                    continue;
+                bool include = activeOnly
+                    ? candidate.SourceCount > 0
+                    : HasGrip(candidate, output) && IsFree(candidate, output);
+                if (include)
+                    sockets.Add(DescribeSocket(candidate, socketIndex));
+            }
+            return sockets;
+        }
+
+        private static RoutingSocket DescribeSocket(IGH_Param param, int index)
+            => new RoutingSocket(
+                index,
+                param.Name,
+                param.NickName,
+                param.Type,
+                param.Optional,
+                HasPersistentData(param),
+                param.Access != GH_ParamAccess.item);
+
+        private static RoutingSocket DescribeEndpoint(IGH_Param param)
+            => new RoutingSocket(-1, param?.Name, param?.NickName, param?.Type, false, false, false);
+
+        private static bool HasPersistentData(IGH_Param param)
+        {
+            if (param == null)
+                return false;
+            var property = PersistentDataCountProperties.GetOrAdd(
+                param.GetType(),
+                type => type.GetProperty("PersistentDataCount", BindingFlags.Public | BindingFlags.Instance));
+            try
+            {
+                return property?.GetValue(param, null) is int count && count > 0;
+            }
+            catch
+            {
+                return false;
+            }
         }
 
         internal static string[] SocketAliases(IGH_Param param)
